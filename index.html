@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light" data-size="large">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#faf6ef">
+<meta name="description" content="Hands-free japa counter that listens to your chanting. Fully private: everything stays on this phone.">
+<title>Japa Companion</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <div>
+      <h1 id="greeting">Japa Companion</h1>
+      <div class="date" id="today-date"></div>
+    </div>
+    <button class="icon-btn" id="btn-calm" title="Calm screen" aria-label="Calm screen">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+    </button>
+  </header>
+
+  <main>
+    <!-- CHANT -->
+    <section class="screen active" id="scr-chant" aria-label="Chant">
+      <div id="welcome" class="card hidden">
+        <h2>Namaste 🙏</h2>
+        <p>This companion listens while you chant and counts each Hare Kṛṣṇa mahā-mantra for you — no beads or tapping needed.</p>
+        <p class="muted small">First it learns how <em>you</em> chant: about one minute. Nothing is recorded or sent anywhere; only a small voice pattern stays on this phone.</p>
+        <button class="btn big" id="btn-setup-start">Learn my voice</button>
+        <button class="btn line" id="btn-tap-mode" style="width:100%;margin-top:10px">Use tap counting instead</button>
+      </div>
+
+      <div id="chant-main">
+        <div class="round-line" id="round-line">Round 1 of 16</div>
+        <div class="mala-wrap" id="mala-wrap">
+          <svg id="mala" viewBox="0 0 300 300" role="img" aria-label="Mala beads"></svg>
+          <div class="mala-center">
+            <div class="count" id="count" aria-live="polite">0</div>
+            <div class="count-of" id="count-of">of 108</div>
+            <div class="listen" id="listen"><span class="bars"><i></i><i></i><i></i><i></i><i></i></span><span id="listen-text">Ready</span></div>
+          </div>
+        </div>
+        <div class="mantra-text" id="mantra-text"></div>
+        <div class="progress-line"><i id="mantra-progress"></i></div>
+        <div class="chips">
+          <span class="chip">Round <b id="chip-round-time">0:00</b></span>
+          <span class="chip"><span class="dot" id="chip-clarity-dot"></span><span id="chip-clarity">Clarity —</span></span>
+        </div>
+        <div class="primary">
+          <button class="btn big" id="btn-start">
+            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V21h2v-2.1a7 7 0 0 0 6-6.9h-2z"/></svg>
+            <span id="btn-start-label">Begin chanting</span>
+          </button>
+        </div>
+        <div class="controls">
+          <div class="adjust">
+            <button class="btn ghost" id="btn-minus" aria-label="Remove one">− one</button>
+            <button class="btn ghost" id="btn-plus" aria-label="Add one">+ one</button>
+            <button class="btn ghost" id="btn-end" aria-label="End round now">End round</button>
+          </div>
+          <p class="muted small center" id="chant-hint">Keep the phone where it was when it learned your voice. The count follows your voice — no need to touch anything.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- TODAY -->
+    <section class="screen" id="scr-today" aria-label="Today"></section>
+    <!-- TRENDS -->
+    <section class="screen" id="scr-trends" aria-label="Trends"></section>
+    <!-- SETTINGS -->
+    <section class="screen" id="scr-settings" aria-label="Settings"></section>
+    <!-- ROUND DETAIL -->
+    <section class="screen" id="scr-round" aria-label="Round detail"></section>
+  </main>
+</div>
+
+<nav class="tabs" aria-label="Main">
+  <div class="inner" role="tablist">
+    <button role="tab" data-tab="chant" aria-selected="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="4" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="2.5"/></svg>Chant</button>
+    <button role="tab" data-tab="today" aria-selected="false">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>Today</button>
+    <button role="tab" data-tab="trends" aria-selected="false">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19h16M6 15l4-5 3 3 5-7"/></svg>Trends</button>
+    <button role="tab" data-tab="settings" aria-selected="false">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>Settings</button>
+  </div>
+</nav>
+
+<!-- voice setup (calibration) -->
+<div class="setup" id="setup" role="dialog" aria-modal="true" aria-label="Voice setup">
+  <div class="inner" id="setup-inner"></div>
+</div>
+
+<!-- calm screen -->
+<div class="calm" id="calm" role="dialog" aria-label="Calm screen">
+  <div class="count" id="calm-count">0</div>
+  <div id="calm-round">Round 1</div>
+  <div class="hint">Tap anywhere to return</div>
+</div>
+
+<!-- round complete -->
+<div class="overlay" id="overlay"><div class="panel" id="overlay-panel"></div></div>
+<div class="toast" id="toast" role="status"></div>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

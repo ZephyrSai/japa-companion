@@ -1,0 +1,10 @@
+{
+  "name": "japa-companion",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "serve": "python3 -m http.server 8841",
+    "synth": "node tools/synth.mjs ${AUDIO_DIR:-testaudio}",
+    "eval": "node tools/eval.mjs ${AUDIO_DIR:-testaudio}"
+  }
+}
