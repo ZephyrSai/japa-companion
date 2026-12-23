@@ -90,7 +90,7 @@ void main(){
     c=mix(deep,base,smoothstep(-.1,1.,y)); vec3 cc=mix(mix(base,vein,.45),mix(vein,lit,.35),clamp(.5+(f-f2)*5.,0.,1.)); c=mix(c,cc,cl*.58); c+=lit*pow(smoothstep(.55,1.15,y),2.)*.28*glow;
   } else c=mix(base,deep,smoothstep(-.15,1.1,length((p-R*vec2(.5,.36))/max(R.x,R.y))*1.5));   // plain
   // calmer and darker where words go
-  vec2 tz=abs(p-text.xy)/max(text.zw,vec2(1.)); float z=pow(pow(tz.x,4.)+pow(tz.y,4.),.25); c=mix(c,deep*.96,.62*smoothstep(1.16,.40,z));
+  vec2 tz=abs(p-text.xy)/max(text.zw,vec2(1.)); float z=pow(pow(tz.x,4.)+pow(tz.y,4.),.25); c=mix(c,deep*.96,.68*smoothstep(1.12,.66,z));
   c+=(h2(p*1.7)-.5)/200.; o=vec4(c,1.);
 }`;
 
@@ -146,7 +146,7 @@ void main(){
   if(a>0.){ vec2 g=normalize(vec2(sd(q+vec2(1,0))-sd(q-vec2(1,0)),sd(q+vec2(0,1))-sd(q-vec2(0,1)))+1e-5);
     float band=min(20.,min(box.z,box.w)*.72), t=clamp(-s/band,0.,1.), k=pow(1.-t,2.4)*band*1.55; vec2 P=box.xy+q;
     float lod=mix(1.2,3.6,smoothstep(0.,.8,t)); vec3 b=vec3(0.); for(int i=0;i<5;i++){ vec2 j=(i==0?vec2(0):i==1?vec2(1,1):i==2?vec2(-1,1):i==3?vec2(1,-1):vec2(-1,-1))*5.*t; b+=vec3(textureLod(S,(P-g*k*1.10+j)/R,lod).r,textureLod(S,(P-g*k+j)/R,lod).g,textureLod(S,(P-g*k*.90+j)/R,lod).b); } b/=5.;
-    b=mix(b,wash.rgb,wash.a*veil); b=b*1.16+.035; b=mix(b,tint.rgb*(.92+.16*(-q.y/box.w)*.5+.08),tint.a); b*=min(1.,.45/max(.01,dot(b,vec3(.30,.59,.11)))); // never so bright that the white words on it are lost
+    b=mix(b,wash.rgb,wash.a*veil); b=b*1.16+.035; b=mix(b,tint.rgb*(.92+.16*(-q.y/box.w)*.5+.08),tint.a); b*=min(1.,.335/max(.01,dot(b,vec3(.30,.59,.11)))); // never so bright that the white words on it are lost
    
     float f=dot(g,L), e=smoothstep(-2.6,-.4,s)*smoothstep(.6,-.4,s); b+=(vec3(.75)+glint*.25)*e*(.16+.84*pow(abs(f),1.6))*(f>0.?1.:.62);
     b+=.16*pow(1.-t,3.)*max(0.,f); b-=.10*pow(1.-t,2.)*max(0.,-f); vec4 m=vec4(b,1.)*a; c=m+c*(1.-m.a); }
@@ -332,7 +332,7 @@ const PAINT = {
   water: [{ deep: '#042a38', base: '#14647a', lit: '#9fe3ea', vein: '#9fd8e0' }, { deep: '#010b14', base: '#072c3e', lit: '#4f93a8', vein: '#5c93a3' }],
   cloth: [{ deep: '#4a1503', base: '#b04a0c', lit: '#ffb257', vein: '#ffcf8f' }, { deep: '#1c0702', base: '#642407', lit: '#c8702a', vein: '#c98c52' }],
   stars: [{ deep: '#0a1440', base: '#3a3a86', lit: '#a9b2ff', vein: '#b9b4ff' }, { deep: '#03061a', base: '#141a48', lit: '#5a66b8', vein: '#6f6cc0' }],
-  clouds: [{ deep: '#2f4a8c', base: '#7d9ed8', lit: '#ffc9ae', vein: '#fff4ee' }, { deep: '#0a1130', base: '#2a3466', lit: '#8d6f97', vein: '#7d86b4' }],
+  clouds: [{ deep: '#263d78', base: '#7d9ed8', lit: '#ffc9ae', vein: '#fff4ee' }, { deep: '#0a1130', base: '#2a3466', lit: '#8d6f97', vein: '#7d86b4' }],
   plain: [{ deep: '#0d3b2a', base: '#1f6b4a', lit: '#a4d672', vein: '#c0e69a' }, { deep: '#04120d', base: '#0c2f22', lit: '#3d7d74', vein: '#5b9a8a' }],
 };
 export function onGround(name, s) {
