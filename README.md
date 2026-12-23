@@ -26,6 +26,11 @@ Android → ⋮ → **Add to Home screen** (or **Install app**). It then opens l
 app and works offline. (A microphone needs `https://` or `localhost`, so any other
 copy must also be served over HTTPS.)
 
+**As an app:** [for Mac](https://github.com/ZephyrSai/japa-companion/releases/latest/download/JapaCompanion-Mac.zip)
+(macOS 13 or later) and [for Android](https://github.com/ZephyrSai/japa-companion/releases/latest/download/SoulfulJapa-Android.apk)
+(Android 12 or later). Both work without internet, keep their own count and learn your voice once. The links always
+give the newest release, so every release carries both files under these names.
+
 ## First use
 1. **Learn my voice**: chant one mantra slowly and clearly, three times; then three
    mantras at your usual pace; then, if you like, the Pañca-tattva once. That is about a

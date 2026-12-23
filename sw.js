@@ -1,7 +1,7 @@
 // Offline: everything comes from the device first. A new version of the app is fetched whole in the
 // background. Bump APP with each release, COURSE when the course is repacked. A page left open keeps its old
 // code and may still ask for a file later: when a worker or sound file changes its messages, give it a new name.
-const APP = 'japa-v9', COURSE = 'japa-course-1'; // COURSE is also used in js/views.js
+const APP = 'japa-v10', COURSE = 'japa-course-1'; // COURSE is also used in js/views.js
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/stage.js', 'js/leaf.js', 'js/layers.js', 'js/course.js', 'js/read.js', 'js/practice.js',

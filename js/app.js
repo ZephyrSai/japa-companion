@@ -117,7 +117,7 @@ class App {
     const s = this.settings, h = new Date().getHours(), touch = s.fullScreen && canFill() && !installed() && !document.fullscreenElement;
     $('#cover-hi').textContent = `Hare Kṛṣṇa${s.name ? `, ${s.name}` : ''}`;
     $('#cover-go').textContent = touch ? 'Touch to begin' : h < 5 ? 'Before the dawn' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
-    $('#cover-window').hidden = !touch;
+    $('#cover-more').hidden = !touch;
     if (s.soulful) fetch('course/day.json').then((r) => r.json()).then((d) => { const n = Math.floor(Date.now() / 864e5) % d.length; this.thought = d[n]; $('#cover-word').innerHTML = ''; $('#cover-word').append(`“${d[n][0]}”`); }).catch(() => {});
     root.dataset.place = 'cover';
     this.stage.show('cover');
@@ -803,6 +803,22 @@ class App {
     return pick;
   }
 
+  // the Mac and Android apps, the one for this device first; always the newest release
+  getApp() {
+    const from = 'https://github.com/ZephyrSai/japa-companion/releases/latest/download/', android = /Android/.test(navigator.userAgent), apple = /iPhone|iPad/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform));
+    const list = [
+      ['JapaCompanion-Mac.zip', 'For Mac', 'macOS 13 or later. Open the file, then drag the app into Applications. If the Mac will not open it: System Settings, Privacy & Security, Open Anyway.'],
+      ['SoulfulJapa-Android.apk', 'For Android', 'Android 12 or later. Open the file, and allow the installation when the phone asks.'],
+    ];
+    if (android) list.reverse();
+    return this.dialog((panel, done) => {
+      panel.innerHTML = `<h2>Get the app</h2><p class="muted small">Works without internet. It keeps its own count and learns your voice once.</p>
+        <div class="apps">${list.map(([file, name, how], i) => `<a class="btn ${i ? '' : 'main '}wide" href="${from}${file}">${name}</a><p class="small muted">${how}</p>`).join('')}${apple ? '<p class="small muted">On an iPhone or iPad use this website: press Share, then Add to Home Screen.</p>' : ''}</div>
+        <div class="btn-row"><button class="btn" id="cf-no">Close</button></div>`;
+      $('#cf-no').onclick = () => done();
+    });
+  }
+
   async saveSettings(patch) {
     const before = this.settings;
     this.settings = { ...this.settings, ...patch };
@@ -835,7 +851,7 @@ class App {
   }
 
   bind() {
-    $('#cover').onclick = (e) => this.enter(!e.target.closest('#cover-window'));
+    $('#cover').onclick = (e) => { const apps = e.target.closest('#cover-apps'); this.enter(!apps && !e.target.closest('#cover-window')); if (apps) this.getApp(); };
     $('#btn-start').onclick = () => (this.state === 'listening' ? this.pause() : this.start());
     $('#btn-plus').onclick = () => this.plusOne();
     for (const [q, yes, no] of [['#missed', () => this.addMissed(), () => this.leaveMissed()], ['#below', () => this.countBelow(), () => this.leaveBelow()]]) {

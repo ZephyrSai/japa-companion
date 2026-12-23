@@ -221,11 +221,13 @@ export class Views {
 </div>
       <h2>When a round is complete</h2><div class="group">${row('Soft bell', sw('bell'))}${row('Say it aloud', sw('announce'))}${row('Vibrate', sw('vibrate'))}</div>
       ${s.soulful ? `<h2>The course without internet</h2><div class="group pad" id="st-off"><p class="muted small">Once you have opened the course, all its text is kept on this device. Pictures, recordings and videos are kept as you open them.</p><div class="btn-col"><button class="btn" id="st-keep">Keep everything (50 MB)</button></div></div>` : ''}
+      ${window.webkit?.messageHandlers?.japa ? '' : `<h2>On your Mac or Android phone</h2><div class="group pad"><p class="muted small">The same counter as an app of its own, also without internet.</p><div class="btn-col"><button class="btn" id="st-apps">Get the app</button></div></div>`}
       <h2>Your data</h2><div class="group pad"><p class="muted small">Everything is stored only on this device. Save a backup now and then, and before changing phones.</p>
         <div class="btn-col"><button class="btn" id="st-export">Save a backup</button><button class="btn" id="st-csv">Export a spreadsheet</button><label class="btn">Restore a backup<input type="file" accept="application/json,.json" id="st-import" hidden></label><button class="btn" id="st-wipe">Delete all data</button></div></div>
       <h2>About</h2><div class="group pad small"><p>Japa Companion counts each Hare Kṛṣṇa mahā-mantra by listening for its words, tuned to how you chant. No account, no recordings kept, nothing sent anywhere. Clarity is a gentle guide against your own voice, never a judgement.</p><p class="muted" style="margin-top:10px">The course is Soulful Japa by Madhu Pandit Dasa, ISKCON Bangalore, included with permission.</p></div>`)}`;
 
     $('#st-back').onclick = () => layers.pop();
+    if ($('#st-apps')) $('#st-apps').onclick = () => app.getApp();
     this.wireMore(el);
     this.goalBox();
     if (s.soulful) this.offline();
