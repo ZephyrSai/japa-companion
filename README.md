@@ -5,6 +5,10 @@ counts each one (108 to a round), times every round, and gently shows how clearl
 each mantra was chanted compared with your own clear chanting. It recognises the
 Pañca-tattva mantra between rounds and never counts it.
 
+The **Soulful Japa** switch at the top (off at first) adds the course: its modules, cards,
+weekly practice and questions, to read, search and keep offline. Off, the app is a chanting
+tracker and nothing of the course is fetched or shown.
+
 Everything stays on the phone: no account, no internet needed after the first
 visit, no audio is ever saved.
 
@@ -28,24 +32,32 @@ copy must also be served over HTTPS.)
    minute of chanting. The device then learns from it, which took just under a minute on
    a MacBook Pro and will take longer on a phone. **Find the clearest microphone**
    listens through each microphone while you chant and picks the best one.
-2. Press **Begin chanting**. The count, the bead ring and the current line of the
-   mantra follow your voice. Pauses are fine. The phone keeps its screen on.
+2. Press **Begin**. The count, the drops on the leaf and the current line of the
+   mantra follow your voice. Pauses are fine. The phone keeps its screen on. The moon
+   button turns the screen black except for the count.
 3. At 108 the phone rings a soft bell, vibrates, and says "Round N complete" at
    your next pause.
 
-If it hears chanting it could not count, it says so ("I may have missed 2 mantras — tap
-to add them") instead of guessing. If it often misses mantras: Settings → Your voice →
-**Add more samples**, chanted the way you usually chant, or set **How strict** to Gentle. If it counts when you were not
-chanting, set it to Strict. **− one / + one** fix the count by hand at any time.
+If it hears chanting it could not count, it says so ("I may have missed about 2 mantras.
+Tap to add them") instead of guessing. If it often misses mantras: Settings → Your voice →
+**Add more samples**, chanted the way you usually chant, or set **How carefully I count** (More settings) to Gentle. If it counts when you were not
+chanting, set it to Strict. Pause, and **−** and **+** fix the count by hand.
 
 ## What the numbers mean
 - **Clarity** (0–100): how surely each word was heard, compared with your own clear
-  takes. 100 = as clear as your baseline. It never changes the count.
-- **Sustain**: clarity in the last third of a round compared with the first third.
+  takes. 100 = as clear as your baseline.
+- **Clarity goal** (Settings, off at first): a number from 50% to 95% each mantra should reach.
+  Below it a mantra is counted and marked, or, if you choose so, not counted until you tap to
+  allow it. Without a goal, clarity never changes the count.
+- **Held to the end**: clarity in the last third of a round compared with the first third.
 - **Round time**: first mantra to last, leaving out breaks longer than 15 s.
 
 ## Files
 - `index.html`, `css/`, `js/` – the app (plain JavaScript, no build step).
+- `js/leaf.js`, `js/stage.js` – the picture: a lotus leaf painted once, and 108 drops on it that
+  move only when something is counted.
+- `course/` – the Soulful Japa course by Madhu Pandit Dasa, ISKCON Bangalore, included with
+  permission for ISKCON Bangalore. Not free to reuse. Made by `tools/pack-course.mjs`.
 - `js/ear/` – the listener: hears the mantra's words, learns a voice on the device,
   counts (also runs in Node for tests).
 - `tools/` – a voice-sample capture page (`tools/capture/server.py`), `tools/learn.mjs`

@@ -1,25 +1,58 @@
-// Offline cache: the whole app is a handful of static files.
-const CACHE = 'japa-v6';
+// Offline: the app itself is refreshed whenever there is a network; the course never changes under one
+// name, so it comes from the device first. Bump APP with each release, COURSE when the course is repacked.
+const APP = 'japa-v8', COURSE = 'japa-course-1'; // COURSE is also used in js/views.js
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
-  'js/app.js', 'js/audio.js', 'js/store.js', 'js/stats.js', 'js/texts.js', 'js/charts.js', 'js/views.js', 'js/setup.js',
-  'js/mics.js', 'js/soundcheck.js',
+  'js/app.js', 'js/stage.js', 'js/leaf.js', 'js/layers.js', 'js/course.js', 'js/read.js', 'js/practice.js',
+  'js/audio.js', 'js/store.js', 'js/stats.js', 'js/texts.js', 'js/charts.js', 'js/views.js', 'js/setup.js', 'js/mics.js', 'js/soundcheck.js',
   'js/ear/dsp.js', 'js/ear/net.js', 'js/ear/sound.js', 'js/ear/follow.js', 'js/ear/engine.js', 'js/ear/worklet.js', 'js/ear/take.js', 'js/ear/learn.js', 'js/ear/learn-worker.js', 'js/ear/voice.js',
   'js/ear/listener.bin', 'js/ear/others.bin',
-  'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png',
+  'icons/icon-192.png', 'icons/icon-512.png',
 ];
+const TEXT = ['course/index.json', 'course/day.json'];
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(APP).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil((async () => {
+    for (const k of await caches.keys()) if (k !== APP && k !== COURSE) await caches.delete(k);
+    await self.clients.claim();
+    // someone who uses the course gets whatever is new in it; for japa alone nothing more is fetched
+    if (await (await caches.open(COURSE)).match(TEXT[0])) keepText().catch(() => {});
+  })());
 });
+// all the text (about 3.5 MB), quietly; asked for when the course is first opened, and whatever is missing is tried again the next time
+async function keepText() {
+  const c = await caches.open(COURSE);
+  for (const u of TEXT) if (!(await c.match(u))) await c.add(u);
+  const { groups } = await (await c.match(TEXT[0])).json();
+  for (const g of groups) { const u = `course/t/${g}.json`; if (!(await c.match(u))) await c.add(u); }
+}
+self.addEventListener('message', (e) => { if (e.data === 'keep-text') e.waitUntil(keepText().catch(() => {})); });
+
+// sound and video ask for pieces of a file: cut them from the kept copy
+async function piece(req, res) {
+  const m = /bytes=(\d*)-(\d*)/.exec(req.headers.get('range') || '');
+  if (!m) return res;
+  const b = await res.blob(), from = m[1] ? +m[1] : Math.max(0, b.size - +m[2]), to = m[1] && m[2] ? Math.min(+m[2], b.size - 1) : b.size - 1;
+  if (from > to) return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${b.size}` } });
+  return new Response(b.slice(from, to + 1), { status: 206, headers: { 'Content-Type': res.headers.get('Content-Type') || '', 'Content-Range': `bytes ${from}-${to}/${b.size}`, 'Content-Length': String(to - from + 1), 'Accept-Ranges': 'bytes' } });
+}
+async function fromCourse(e, url) {
+  const c = await caches.open(COURSE), kept = await c.match(url.pathname);
+  if (kept) return piece(e.request, kept);
+  const r = await fetch(e.request);
+  if (r.status === 200) e.waitUntil(c.put(url.pathname, r.clone()));
+  else if (r.status === 206 && url.pathname.includes('/course/m/')) e.waitUntil(fetch(url.pathname).then((f) => f.ok && c.put(url.pathname, f)).catch(() => {}));
+  return r;
+}
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
+  if (url.pathname.includes('/course/')) { e.respondWith(fromCourse(e, url)); return; }
   // network first (so updates arrive); the cached copy if offline or the network is slow
   const net = fetch(e.request).then((r) => {
-    if (r.ok && !url.pathname.includes('/test/')) { const copy = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); }
+    if (r.ok && !url.pathname.includes('/test/')) { const copy = r.clone(); caches.open(APP).then((c) => c.put(e.request, copy)); }
     return r;
   });
   const cached = caches.match(e.request, { ignoreSearch: true });

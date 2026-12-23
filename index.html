@@ -1,10 +1,14 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="light" data-size="large">
+<html lang="en" data-theme="dark" data-size="large" data-place="cover">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#faf6ef">
-<meta name="description" content="Hands-free japa counter that listens to your chanting. Fully private: everything stays on this phone.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#0a2c26">
+<meta name="robots" content="noindex">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="description" content="Hands-free japa counter that listens to your chanting, with the Soulful Japa course. Everything stays on this device.">
 <title>Japa Companion</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
@@ -12,105 +16,120 @@
 <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
-<div class="app">
-  <header class="top">
-    <div>
-      <h1 id="greeting">Japa Companion</h1>
-      <div class="date" id="today-date"></div>
-    </div>
-    <button class="icon-btn" id="btn-calm" title="Calm screen" aria-label="Calm screen">
-      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
-    </button>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <g id="i-japa"><path d="M12 3.2c3.1 3.7 5.4 6.7 5.4 9.9a5.4 5.4 0 0 1-10.8 0c0-3.2 2.3-6.2 5.4-9.9z"/><path d="M9.4 13.4a2.7 2.7 0 0 0 2.2 2.5"/><path d="M5 20.6h14"/></g>
+  <g id="i-read"><path d="M12 6.4C10.2 5 7.6 4.5 4 4.7v13.1c3.6-.2 6.2.3 8 1.7 1.800-1.400 4.400-1.900 8-1.700V4.700c-3.600-.2-6.200.3-8 1.700z"/><path d="M12 6.400v13.100"/></g>
+  <g id="i-practice"><rect x="7.200" y="4" width="11.600" height="14.400" rx="2.600" transform="rotate(8 13 11)"/><path d="M4.900 7.700 6.600 19a2.400 2.400 0 0 0 2.700 2l4.200-.6"/></g>
+  <g id="i-journey"><path d="M12 19.500c-4.700 0-8-2.700-8.800-7 2.400-.3 4.500.2 6.100 1.500"/><path d="M12 19.500c4.700 0 8-2.700 8.800-7-2.400-.3-4.500.2-6.100 1.500"/><path d="M12 19.500c-3.500-3.200-4.400-9.400 0-14.700 4.400 5.300 3.500 11.500 0 14.700z"/></g>
+  <g id="i-search"><circle cx="10.800" cy="10.800" r="6.300"/><path d="m15.500 15.500 4.700 4.700"/></g>
+  <g id="i-gear"><path d="M4 7.500h9M18 7.500h2M4 16.500h2M11 16.500h9"/><circle cx="15.500" cy="7.500" r="2.400"/><circle cx="8.500" cy="16.500" r="2.400"/></g>
+  <g id="i-moon"><path d="M20 14.200A8.300 8.300 0 1 1 9.800 4a6.600 6.600 0 0 0 10.200 10.200z"/></g>
+  <g id="i-minus"><path d="M5.500 12h13"/></g><g id="i-plus"><path d="M5.500 12h13M12 5.500v13"/></g>
+  <g id="i-close"><path d="m6.500 6.500 11 11M17.500 6.500l-11 11"/></g>
+  <g id="i-back"><path d="m14.500 5-7 7 7 7"/></g><g id="i-next"><path d="m9.500 5 7 7-7 7"/></g>
+  <g id="i-list"><path d="M8.500 6.500H20M8.500 12H20M8.500 17.500H20"/><path d="M4.200 6.500h.1M4.200 12h.1M4.200 17.500h.1" stroke-width="2.800"/></g>
+  <g id="i-keep"><path d="M6.800 4.200h10.400v16L12 16l-5.200 4.200z"/></g>
+  <g id="i-say"><path d="M4.500 9.700v4.600h3.200l4.300 3.700V6L7.700 9.700z"/><path d="M15.500 9a4.300 4.300 0 0 1 0 6M18 6.500a7.800 7.800 0 0 1 0 11"/></g>
+  <g id="i-share"><path d="M12 15V3.800M8 7.300l4-3.800 4 3.800"/><path d="M6.200 11.200H5v9h14v-9h-1.200"/></g>
+  <g id="i-note"><path d="M5 19.500 6 15 16.500 4.600l3 3L9 18.200z"/></g>
+  <g id="i-copy"><rect x="8.500" y="8.500" width="11" height="11.500" rx="2.500"/><path d="M15.500 5.500V5a1.500 1.500 0 0 0-1.500-1.500H6A1.500 1.500 0 0 0 4.500 5v9A1.500 1.500 0 0 0 6 15.500h.5"/></g>
+  <g id="i-play"><path d="M8 5.200v13.600L19 12z" fill="currentColor"/></g><g id="i-pause"><path d="M8.500 5.500v13M15.500 5.500v13" stroke-width="3.200"/></g>
+  <g id="i-film"><rect x="3.500" y="5.500" width="17" height="13" rx="3"/><path d="m10.500 9.300 4.300 2.700-4.300 2.700z" fill="currentColor"/></g>
+  <g id="i-lang"><path d="M4 5.500h9M8.500 3.500v2M11.500 5.500c-.6 3.600-3.200 6.700-7 8.300M6 8.500c1 2.400 3 4.300 5.700 5.300"/><path d="m11.500 20.500 4.300-10.500 4.300 10.500M13 17h5.600"/></g>
+  <g id="i-type"><path d="M3.500 18.500 8.300 6l4.800 12.500M5.200 14.500h6.200"/><path d="M14.800 18.500l2.900-7.500 2.900 7.500M15.800 16.200h3.800"/></g>
+  <g id="i-full"><path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/></g>
+</defs></svg>
+
+<canvas id="leaf" aria-hidden="true"></canvas>
+
+<div id="stage">
+  <header id="top" class="ui">
+    <button class="soul" data-glass id="soul" role="switch" aria-checked="false"><i aria-hidden="true"></i>Soulful Japa</button>
+    <span class="grow"></span>
+    <button class="round" data-glass id="btn-calm" aria-label="Dark, quiet screen"><svg><use href="#i-moon"/></svg></button>
+    <button class="round" data-glass id="btn-settings" aria-label="Settings"><svg><use href="#i-gear"/></svg></button>
   </header>
 
-  <main>
-    <!-- CHANT -->
-    <section class="screen active" id="scr-chant" aria-label="Chant">
-      <div id="welcome" class="card hidden">
-        <h2>Namaste 🙏</h2>
-        <p class="sound-note" id="welcome-relearn" hidden>This update listens in a new way and counts far better, soft voices most of all. Please let it learn your voice once more. Your counts and history are kept.</p>
-        <p>This companion listens while you chant and counts each Hare Kṛṣṇa mahā-mantra for you — no beads or tapping needed.</p>
-        <p class="muted small">First it learns how <em>you</em> chant: about a minute of chanting, then a minute or a few of learning. No audio is saved or sent anywhere; only a small voice pattern stays on this device.</p>
-        <button class="btn big" id="btn-setup-start">Learn my voice</button>
-        <button class="btn line" id="btn-tap-mode" style="width:100%;margin-top:10px">Use tap counting instead</button>
-      </div>
+  <section id="cover" aria-label="Welcome">
+    <p class="cover-hi" id="cover-hi"></p>
+    <div id="cover-drop"></div>
+    <p class="cover-go" id="cover-go">Touch to begin</p>
+    <p class="cover-word" id="cover-word"></p>
+    <button class="ui plain" id="cover-window" hidden>Stay in the window</button>
+  </section>
 
-      <div id="chant-main">
-        <div class="round-line" id="round-line">Round 1 of 16</div>
-        <div class="mala-wrap" id="mala-wrap">
-          <svg id="mala" viewBox="0 0 300 300" role="img" aria-label="Mala beads"></svg>
-          <div class="mala-center">
-            <div class="count" id="count" aria-live="polite">0</div>
-            <div class="count-of" id="count-of">of 108</div>
-            <div class="listen" id="listen"><span class="bars"><i></i><i></i><i></i><i></i><i></i></span><span id="listen-text">Ready</span></div>
-          </div>
+  <div id="loop">
+    <!-- JAPA -->
+    <section id="japa" class="place" aria-label="Japa">
+      <div id="welcome" class="hidden">
+        <h1>I can count while you chant</h1>
+        <p id="welcome-relearn" hidden>This version listens in a new way and counts far better, soft voices most of all. Please let it learn your voice once more. Your counts and history are kept.</p>
+        <p id="welcome-text">No beads, no tapping. First chant for about a minute, so I can learn how you say the mahā-mantra. Nothing you say is recorded or sent anywhere.</p>
+        <button class="btn main ui" data-glass id="btn-setup-start">Learn my voice</button>
+        <button class="btn ui" data-glass id="btn-tap-mode">Count by tapping</button>
+      </div>
+      <div id="chant">
+        <button class="kick ui" id="round-line">Round 1 of 16</button>
+        <div class="number" id="count" role="status" aria-live="polite">0</div>
+        <div class="under"><span id="count-of">of 108</span><span id="chip-round-time">0:00</span><span id="chip-clarity"></span></div>
+        <div class="lyrics" id="mantra-text"></div>
+        <div class="notes ui">
+          <div class="note-line warn" id="sound-note" role="status" hidden></div>
+          <button class="note-line" id="missed" data-glass hidden></button>
+          <button class="note-line" id="below" data-glass hidden></button>
         </div>
-        <div class="mantra-text" id="mantra-text"></div>
-        <div class="progress-line"><i id="mantra-progress"></i></div>
-        <div class="chips">
-          <span class="chip">Round <b id="chip-round-time">0:00</b></span>
-          <span class="chip"><span class="dot" id="chip-clarity-dot"></span><span id="chip-clarity">Clarity —</span></span>
-        </div>
-        <div class="sound-note warn" id="sound-note" role="status" hidden></div>
-        <button class="sound-note" id="missed" hidden></button>
-        <div class="primary">
-          <button class="btn big" id="btn-start">
-            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V21h2v-2.1a7 7 0 0 0 6-6.9h-2z"/></svg>
-            <span id="btn-start-label">Begin chanting</span>
-          </button>
-        </div>
-        <div class="controls">
-          <div class="adjust">
-            <button class="btn ghost" id="btn-minus" aria-label="Remove one">− one</button>
-            <button class="btn ghost" id="btn-plus" aria-label="Add one">+ one</button>
-            <button class="btn ghost" id="btn-end" aria-label="End round now">End round</button>
-          </div>
-          <p class="muted small center" id="chant-hint">Sit where you sat when I learned your voice. The count follows your voice — no need to touch anything.</p>
+        <p class="hint" id="chant-hint"></p>
+        <div class="deck ui">
+          <button class="round big" data-glass id="btn-minus" aria-label="Take one off"><svg><use href="#i-minus"/></svg></button>
+          <button class="btn main" data-glass id="btn-start"><span class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><span id="btn-start-label">Begin</span></button>
+          <button class="round big" data-glass id="btn-plus" aria-label="Add one"><svg><use href="#i-plus"/></svg></button>
         </div>
       </div>
     </section>
 
-    <!-- TODAY -->
-    <section class="screen" id="scr-today" aria-label="Today"></section>
-    <!-- TRENDS -->
-    <section class="screen" id="scr-trends" aria-label="Trends"></section>
-    <!-- SETTINGS -->
-    <section class="screen" id="scr-settings" aria-label="Settings"></section>
-    <!-- ROUND DETAIL -->
-    <section class="screen" id="scr-round" aria-label="Round detail"></section>
-  </main>
+    <!-- READ -->
+    <section id="read" class="place" aria-label="Read the course">
+      <button class="kick ui" id="rd-section"></button>
+      <div class="number" id="bead-no" aria-hidden="true">1</div>
+      <h1 class="module" id="rd-title"></h1>
+      <p class="under" id="rd-meta"></p>
+      <div class="parts ui" id="rd-parts"></div>
+      <span class="grow"></span>
+      <p class="hint" id="rd-hint">Slide a finger along the drops, or swipe</p>
+      <div class="deck ui"><button class="btn main" data-glass id="rd-open">Read</button></div>
+      <div class="links ui"><button id="rd-list">Chapters</button><button id="rd-practice">Practice</button><button id="rd-find">Search</button></div>
+    </section>
+  </div>
 </div>
 
-<nav class="tabs" aria-label="Main">
-  <div class="inner" role="tablist">
-    <button role="tab" data-tab="chant" aria-selected="true">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="4" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="2.5"/></svg>Chant</button>
-    <button role="tab" data-tab="today" aria-selected="false">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>Today</button>
-    <button role="tab" data-tab="trends" aria-selected="false">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19h16M6 15l4-5 3 3 5-7"/></svg>Trends</button>
-    <button role="tab" data-tab="settings" aria-selected="false">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>Settings</button>
+<!-- pages that come up over the leaf -->
+<main id="pages">
+  <section class="page" id="scr-practice" aria-label="Practice" hidden></section>
+  <section class="page" id="scr-journey" aria-label="Journey" hidden></section>
+  <section class="page" id="scr-find" aria-label="Find" hidden></section>
+  <section class="page" id="scr-settings" aria-label="Settings" hidden></section>
+  <section class="page" id="scr-round" aria-label="One round" hidden></section>
+</main>
+
+<nav id="bar" aria-label="Main">
+  <div class="cap" data-glass role="tablist">
+    <button role="tab" data-tab="japa" aria-selected="true"><svg><use href="#i-japa"/></svg>Japa</button>
+    <button role="tab" data-tab="read" aria-selected="false"><svg><use href="#i-read"/></svg>Course</button>
+    <button role="tab" data-tab="journey" aria-selected="false"><svg><use href="#i-journey"/></svg>Journey</button>
   </div>
 </nav>
 
-<!-- voice setup (calibration) -->
-<div class="setup" id="setup" role="dialog" aria-modal="true" aria-label="Voice setup">
-  <div class="inner" id="setup-inner"></div>
+<div class="sheet" id="reader" role="dialog" aria-modal="true" aria-label="Reader" hidden></div>
+<div class="sheet" id="gallery" role="dialog" aria-modal="true" aria-label="Cards" hidden></div>
+<div id="player" class="glass" hidden></div>
+<div class="setup" id="setup" role="dialog" aria-modal="true" aria-label="Voice setup"><div class="inner" id="setup-inner"></div></div>
+
+<div class="calm" id="calm" role="dialog" aria-label="Quiet screen">
+  <div class="calm-n" id="calm-count">0</div><div id="calm-round">Round 1</div>
+  <div class="calm-sound" id="calm-sound" hidden></div><div class="calm-hint">Touch to return</div>
 </div>
-
-<!-- calm screen -->
-<div class="calm" id="calm" role="dialog" aria-label="Calm screen">
-  <div class="count" id="calm-count">0</div>
-  <div id="calm-round">Round 1</div>
-  <div class="calm-sound" id="calm-sound" hidden></div>
-  <div class="hint">Tap anywhere to return</div>
-</div>
-
-<!-- round complete -->
-<div class="overlay" id="overlay"><div class="panel" id="overlay-panel"></div></div>
-<div class="toast" id="toast" role="status"></div>
-
+<div class="overlay" id="overlay"><div class="panel glass" id="overlay-panel"></div></div>
+<div class="toast glass" id="toast" role="status"></div>
 <script type="module" src="js/app.js"></script>
 </body>
 </html>

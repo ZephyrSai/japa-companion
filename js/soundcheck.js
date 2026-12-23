@@ -46,7 +46,7 @@ export class SoundCheck {
 // where: 'chant' (counting screen), 'setup' (recording a setup step), 'result' (setup summary) or
 // 'record' (the voice-sample capture page)
 export function issueText(issue, bluetooth, where = 'chant') {
-  const bt = 'Bluetooth earbuds often do this — the phone’s own microphone works better.';
+  const bt = 'Bluetooth earbuds often do this; the phone’s own microphone works better.';
   const again = { setup: 'then press “Start again”', result: 'then do the setup again', chant: 'then press Pause and Begin again', record: 'then record again' }[where];
   return {
     breaking: `The sound from the microphone is breaking up, so words get lost. ${bluetooth ? bt : `Close other apps that use sound, ${again}.`}`,

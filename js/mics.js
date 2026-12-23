@@ -18,7 +18,7 @@ export function clearness(hi, lo) {
 export function verdict(r) {
   if (!r || r.db == null || r.silent) return 'sends no sound';
   if (r.lost >= 2) return 'keeps cutting out';
-  return r.words >= CLEAR ? 'hears your words clearly' : r.words >= SOME ? 'hears you softly — bring it closer if you can' : 'can hardly make out your words — bring it closer';
+  return r.words >= CLEAR ? 'hears your words clearly' : r.words >= SOME ? 'hears you softly, bring it closer if you can' : 'can hardly make out your words, bring it closer';
 }
 const score = (r) => (r.silent || r.db == null ? -1 : Math.min(r.words, 10) + Math.min(r.db, 24) / 3 - (r.lost >= 2 ? 20 : 0));
 
@@ -36,7 +36,7 @@ export class MicPicker {
       ${named ? `<label class="mic-pick"><span>Microphone</span><select id="mic-sel"><option value="">Automatic</option>${mics.map((m) => `<option value="${esc(m.id)}" ${m.id === cur ? 'selected' : ''}>${esc(m.label)}</option>`).join('')}</select></label>` : ''}
       <div class="meter" id="mic-meter" hidden><i></i></div>
       <p class="small ${note ? '' : 'muted'}" id="mic-note" role="status">${note || (mics.length > 1 || !named ? 'Not sure which is best? I can listen through each one while you chant.' : 'I can check how well it hears you while you chant.')}</p>
-      <button class="btn ghost" id="mic-test" style="width:100%">${named && mics.length < 2 ? 'Test the microphone' : 'Find the clearest microphone'}</button>`;
+      <button class="btn wide" id="mic-test">${named && mics.length < 2 ? 'Test the microphone' : 'Find the clearest microphone'}</button>`;
     const sel = this.box.querySelector('#mic-sel');
     if (sel) sel.onchange = () => this.app.saveSettings({ micId: sel.value });
     this.box.querySelector('#mic-test').onclick = () => this.test();
@@ -79,7 +79,7 @@ export class MicPicker {
       const best = got.slice().sort((a, b) => score(b) - score(a))[0];
       if (score(best) < 1 || !best.words) { await this.draw('I could not hear any chanting. Please check the microphone and try again.'); return; }
       if (best.id) await this.app.saveSettings({ micId: got.length > 1 ? best.id : this.app.settings.micId });
-      const line = (r) => `${r === best && got.length > 1 ? '<b>' : ''}${esc(r.label || 'This microphone')} ${verdict(r)}${r === best && got.length > 1 ? ' — I will use this one</b>' : ''}`;
+      const line = (r) => `${r === best && got.length > 1 ? '<b>' : ''}${esc(r.label || 'This microphone')} ${verdict(r)}${r === best && got.length > 1 ? '</b> (I will use this one)' : ''}`;
       await this.draw(got.map(line).join('<br>'));
     } catch (e) {
       await this.draw(esc(this.app.micErrorText(e)));

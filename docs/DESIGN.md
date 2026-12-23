@@ -21,7 +21,7 @@ own clear chanting. It informs; it never scolds.
 - Records, neat charts, trends over days/weeks.
 - 100 % local: no server, no cloud speech, no audio stored. Works offline.
 - Lightweight: plain JS, no frameworks. The listener is 0.3 MB, its practice sounds 1 MB.
-- Web first (installable PWA); Android wrapper later.
+- Web first (installable PWA). The Android app is a separate project with its own copy of the listener.
 
 ## Non-goals / anti-goals
 - Not a pronunciation grader against some "correct" voice. Age and illness change
@@ -82,9 +82,39 @@ own clear chanting. It informs; it never scolds.
   "Round N complete" is spoken only at a pause of ≥ 1 s (within 45 s, else skipped).
 
 ## Screens
-Chant (big counter + 108-bead mala ring + current line of the mantra) · Today ·
-Trends · Round detail · Voice profile · Settings. Large text, high contrast,
-light/dark, optional voice announcement and bell at each round, screen wake lock.
+Japa alone, or japa with the Soulful Japa course: one switch at the top of the Japa screen and first in
+Settings, off at first (`settings.soulful`). Off, there are two places, **Japa** and **Journey**; on, **Course**
+stands between them and the first screen has a thought for the day. Switching never touches counts or voice. While chanting there is only the count, the current
+line of the mantra and one Pause button; notes come one at a time. Every page shows what most people
+need first and keeps the rest behind one button (All charts, More about this round, More settings).
+
+The picture is a lotus leaf on water. The 108 drops on it are the mala: a drop fills as a mantra is
+counted, and when the round is full they run together and a petal opens on the lotus, sixteen for a
+day's sixteen rounds. In the course the same drops are its modules. The light follows the sun.
+
+- `js/leaf.js` paints the leaf once into a texture (again only when the size or the light changes).
+  A picture after that is the texture plus drops, glass buttons and the numerals, a few small quads.
+- **Nothing is drawn while nothing changes.** While the microphone is on the picture moves in four
+  steps a mantra plus a short ripple, at most 30 pictures a second. A phone that cannot keep up gets
+  a coarser picture first and then a still one (`Stage.pace`). Without WebGL the page is plain colour
+  and everything still works.
+- Full screen starts with the first touch, because browsers do not allow it without one. Installed
+  to the home screen it opens full screen by itself. iPhone Safari has no full screen for pages.
+- Pages, sheets and dialogs close with the phone's back gesture (`js/layers.js`).
+
+## Clarity goal
+Off at first. Set to 50–95 % it is compared with each mantra's clarity (against the person's own
+baseline). Below it a mantra is **counted and marked** (a smaller, duller drop) or, by choice, **not
+counted**: it waits behind one line, "That one was 71%, below your 80%. Tap to count it anyway".
+Mantras whose clarity could not be measured always count. A round remembers its goal, how many
+reached it and how many were left out. Settings shows where the last 108 mantras fell, so the number
+is chosen from the person's own chanting and not guessed.
+
+## The course
+`tools/pack-course.mjs` packs Soulful Japa into an index (100 KB), sixteen text files (3.5 MB),
+pictures (18 MB) and recordings (31 MB). With the switch off none of it is downloaded.
+Opening the course keeps all its text for offline use; pictures and recordings are kept as they are
+opened, or all at once from Settings. © ISKCON Bangalore, included with permission for ISKCON Bangalore.
 
 ## Storage
 IndexedDB: settings, voice profile(s), rounds (summary) + round details (per-mantra arrays).
@@ -105,8 +135,10 @@ somewhat less on new chanting):
 | after learning, in Node / in the browser | 27 / 29 | 0 |
 | "I may have missed" in the browser run | 3 more, making 32 | |
 
-Two learning runs that only differ by chance can end several mantras apart (23-29 across the
-recipes tried).
+Two learning runs that only differ by chance can end several mantras apart. In the browser this
+recording has given 29, 26, 25 and 22 of 32 (with 3, 5, 4 and 8 more offered as "may have missed"),
+and 26 with the version of 23 Dec run beside it: the setup recordings are cut slightly differently
+each time. Taking that spread out is the next thing to work on.
 
 **Trying to fool it with that voice** (Node): room 0, talk 0, Pañca-tattva 0. Of 25 real
 mantras among 7 halved ones 23 counted, among 7 removed ones 21, among 7 talked over 17.
@@ -124,7 +156,17 @@ solved: the same chanting with its words shuffled still counts 17, played backwa
 
 53 minutes of Lekha with talk and pauses: 720 of 720.
 
-**Cost** (M4 Pro): learning about 45 s in the background; counting under 1% of one core.
+**Cost** (M4 Pro, Safari's engine, 390 x 844, the same recording for each, all page processes added up):
+
+| | CPU, % of one core | GPU busy |
+|---|---|---|
+| version of 23 Dec, listening | 11.3 | 2.3 % |
+| leaf version, listening (two runs) | 10.0 and 11.7 | 0.7 and 1.2 % |
+| leaf version, nothing happening | 0.2 | 0 |
+
+The listener itself is about 1.2 % of one core; most of the rest is the browser's own audio handling.
+Learning takes about 45 s, once, in the background. Asking for a picture must never queue a second one
+(`Stage.wake`): an earlier build doubled its requests while the leaf moved and drew thousands a second.
 Not measured on a phone. **Not tested yet:** an elderly or ataxic real voice, and more than
 one real person.
 

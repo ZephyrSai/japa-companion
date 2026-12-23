@@ -4,6 +4,7 @@ import { SCRIPTS } from './texts.js';
 import { Take, TAKE_CFG } from './ear/take.js';
 import { MicPicker } from './mics.js';
 import { SoundCheck, issueText } from './soundcheck.js';
+import * as layers from './layers.js';
 
 const $ = (s) => document.querySelector(s);
 
@@ -24,7 +25,8 @@ export class VoiceSetup {
     this.takes = { clear: [], natural: null, pt: [] };
     this.extra = [];
     earFiles().catch(() => {}); // start loading the listener
-    this.root.classList.add('show');
+    this.root.classList.add('show'); this.app.stage.reglass(60);
+    if (!this.layer) { this.layer = true; layers.push(() => { this.layer = false; this.shut(); }); }
     this.offFrames = this.app.listener.on('frames', (m) => this.onFrames(m.frames));
     this.offLevel = this.app.listener.on('level', (m) => this.onLevel(m));
     this.sound = new SoundCheck();
@@ -34,7 +36,9 @@ export class VoiceSetup {
     this.intro();
   }
 
-  async close() {
+  // close() from a button goes the way of the back gesture; shut() does the work
+  close() { if (this.layer) layers.pop(); else return this.shut(); return new Promise((r) => (this.closed = r)); }
+  async shut() {
     this.take = null;
     this.offFrames?.();
     this.offLevel?.();
@@ -43,8 +47,9 @@ export class VoiceSetup {
     this.app.listener.setMode('idle');
     await this.app.listener.stop();
     this.run = null;
-    this.root.classList.remove('show');
+    this.root.classList.remove('show'); this.app.stage.reglass(60);
     this.app.lockScreen(false);
+    this.closed?.(); this.closed = null;
   }
 
   stepsBar(now) {
@@ -55,9 +60,9 @@ export class VoiceSetup {
   intro() {
     this.inner.innerHTML = `
       ${this.stepsBar(-1)}
-      <h2>Let's learn your voice</h2>
+      <h2>Let me learn your voice</h2>
       <p>Sit as you usually do when chanting, with the phone or computer where it will stay.</p>
-      <div class="card" id="su-mic"></div>
+      <div class="group" id="su-mic"></div>
       <ol class="result-list">
         <li><span>1.</span><span>Chant <b>one</b> mahā-mantra slowly and clearly, then stop. We do this three times.</span></li>
         <li><span>2.</span><span>Chant <b>three</b> mantras one after another at your usual pace.</span></li>
@@ -65,8 +70,8 @@ export class VoiceSetup {
       </ol>
       <p class="note">No audio is saved or sent anywhere. Only a small pattern of your voice stays on this device.</p>
       <div class="grow"></div>
-      <button class="btn big" id="su-go">I'm ready</button>
-      <button class="btn line" id="su-cancel" style="margin-top:10px">Not now</button>`;
+      <button class="btn main wide" id="su-go">I'm ready</button>
+      <button class="btn wide" id="su-cancel" style="margin-top:10px">Not now</button>`;
     this.mics = new MicPicker(this.app, $('#su-mic'));
     $('#su-go').onclick = () => !this.mics.busy && this.recordStep({ kind: 'clear', index: 0 });
     $('#su-cancel').onclick = () => !this.mics.busy && this.close();
@@ -81,7 +86,7 @@ export class VoiceSetup {
       this.app.lockScreen(true);
       return true;
     } catch (e) {
-      this.inner.innerHTML = `<h2>Microphone needed</h2><p>${this.app.micErrorText(e)}</p><button class="btn big" id="su-back">Close</button>`;
+      this.inner.innerHTML = `<h2>Microphone needed</h2><p>${this.app.micErrorText(e)}</p><button class="btn main wide" id="su-back">Close</button>`;
       $('#su-back').onclick = () => this.close();
       return false;
     }
@@ -96,10 +101,10 @@ export class VoiceSetup {
     const add = this.mode === 'add';
     const title =
       kind === 'clear'
-        ? `Mantra ${index + 1} of 3 — slowly and clearly`
+        ? `Mantra ${index + 1} of 3, slowly and clearly`
         : kind === 'natural' ? (add ? `Three mantras at your usual pace (${index + 1} of ${step.addCount})` : 'Now three mantras at your usual pace') : 'Pañca-tattva mantra (optional)';
     const help =
-      kind === 'clear' ? 'Chant <b>one</b> full mantra the way you most want to be heard — every word clear. Then stop and wait.'
+      kind === 'clear' ? 'Chant <b>one</b> full mantra the way you most want to be heard, every word clear. Then stop and wait.'
         : kind === 'natural' ? 'Chant <b>three</b> mantras one after another, as you normally do. Stop after the third.'
         : 'Chant it once as you do after each round. Then stop and wait.';
     const text = this.lines(kind === 'pt' ? 'pt' : 'mm');
@@ -114,11 +119,11 @@ export class VoiceSetup {
       <div class="sound-note" id="su-sound" hidden></div>
       <div class="grow"></div>
       <div class="btn-row">
-        <button class="btn ghost" id="su-redo">Start again</button>
-        <button class="btn ghost" id="su-done">I've finished</button>
+        <button class="btn" id="su-redo">Start again</button>
+        <button class="btn" id="su-done">I've finished</button>
       </div>
-      ${kind === 'pt' ? '<button class="btn line" id="su-skip" style="margin-top:10px;width:100%">Skip this</button>' : ''}
-      <button class="btn line" id="su-cancel" style="margin-top:10px;width:100%">Cancel setup</button>`;
+      ${kind === 'pt' ? '<button class="btn wide" id="su-skip" style="margin-top:10px;width:100%">Skip this</button>' : ''}
+      <button class="btn wide" id="su-cancel" style="margin-top:10px;width:100%">Cancel setup</button>`;
     $('#su-redo').onclick = () => { this.take.reset(); this.setStatus('Waiting for you to begin…'); };
     $('#su-done').onclick = () => { if (this.take.started && this.take.voiced >= 1) this.finishTake(); };
     if ($('#su-skip')) $('#su-skip').onclick = () => this.afterTake(null);
@@ -205,7 +210,7 @@ export class VoiceSetup {
       <h2 class="center">Learning your voice…</h2>
       <div class="meter voice"><i id="su-prog"></i></div>
       <p class="center muted" id="su-left">This happens on your device. Please keep this page open.</p>
-      <div class="grow"></div><button class="btn line" id="su-cancel" style="width:100%">Cancel setup</button>`;
+      <div class="grow"></div><button class="btn wide" id="su-cancel" style="width:100%">Cancel setup</button>`;
     const run = (this.run = {}), t0 = performance.now();
     $('#su-cancel').onclick = () => { this.run = null; this.close(); };
     this.app.lockScreen(true);
@@ -229,37 +234,37 @@ export class VoiceSetup {
     const { profile, report, error } = this.result;
     if (error) {
       this.inner.innerHTML = `<h2>Let's try once more</h2><p>${this.result.failed ? 'The learning stopped before it was finished. Closing other apps can help.' : 'I could not hear full mantras in those recordings. Please sit a little closer and chant each mantra fully.'}</p>
-        <button class="btn big" id="su-again">Start again</button><button class="btn line" id="su-cancel" style="margin-top:10px">Cancel</button>`;
+        <button class="btn main wide" id="su-again">Start again</button><button class="btn wide" id="su-cancel" style="margin-top:10px">Cancel</button>`;
       $('#su-again').onclick = () => { if (this.result.failed) return this.process(); this.mode = 'full'; this.takes = { clear: [], natural: null, pt: [] }; this.recordStep({ kind: 'clear', index: 0 }); };
       $('#su-cancel').onclick = () => this.close();
       return;
     }
     const items = [], add = this.mode === 'add';
     const roundMin = ((profile.naturalDur || profile.clearDur) * 108) / 60;
-    items.push(`<li><span>⏱</span><span>One clear mantra takes you about <b>${profile.clearDur.toFixed(1)} s</b>${profile.naturalDur ? `; at your usual pace about <b>${profile.naturalDur.toFixed(1)} s</b>` : ''}. A round of 108 would take about <b>${Math.round(roundMin)} minutes</b>.</span></li>`);
-    const by = (k) => report.takes.filter((t) => t.kind === k), redo = (what, text) => (add ? '' : ` <button class="btn ghost" data-redo="${what}">${text}</button>`);
+    items.push(`<li><span>✓</span><span>One clear mantra takes you about <b>${profile.clearDur.toFixed(1)} s</b>${profile.naturalDur ? `; at your usual pace about <b>${profile.naturalDur.toFixed(1)} s</b>` : ''}. A round of 108 would take about <b>${Math.round(roundMin)} minutes</b>.</span></li>`);
+    const by = (k) => report.takes.filter((t) => t.kind === k), redo = (what, text) => (add ? '' : ` <button class="btn" data-redo="${what}">${text}</button>`);
     if (!add) by('clear').forEach((t, i) => {
       if (t.chanted === 0) items.push(`<li><span>•</span><span>I heard only part of mantra ${i + 1}, so I didn't use it.${redo(i, 'Record it again')}</span></li>`);
       else if (t.chanted !== t.asked) items.push(`<li><span>•</span><span>Mantra ${i + 1} sounded like ${t.chanted} mantras, so I learned it that way.${redo(i, 'Record it again')}</span></li>`);
     });
     const nat = by('natural'), said = nat.reduce((n, t) => n + t.chanted, 0), heard = nat.reduce((n, t) => n + Math.min(t.counted, t.chanted), 0);
     if (nat.length) items.push(heard >= said && said ? `<li><span>✓</span><span>In your usual-pace mantras I counted <b>${heard} of ${said}</b>.</span></li>` : `<li><span>•</span><span>In your usual-pace mantras I counted ${heard} of ${said}. Counting may miss some.${redo('natural', 'Repeat that step')}</span></li>`);
-    if (report.fooled) items.push('<li><span>⚠</span><span>In my own check I sometimes heard mantras in an empty room. Please watch the count during your first round, and learn again somewhere quieter if it runs ahead.</span></li>');
+    if (report.fooled) items.push('<li><span>!</span><span>In my own check I sometimes heard mantras in an empty room. Please watch the count during your first round, and learn again somewhere quieter if it runs ahead.</span></li>');
     // anything the sound check saw while learning, worst first, said once
     for (const issue of ['breaking', 'silent', 'loud', 'unclear']) {
-      if (this.sound.seen.has(issue)) items.push(`<li><span>⚠</span><span>${issueText(issue, this.app.listener.info?.bluetooth, 'result')}</span></li>`);
+      if (this.sound.seen.has(issue)) items.push(`<li><span>!</span><span>${issueText(issue, this.app.listener.info?.bluetooth, 'result')}</span></li>`);
     }
     const pt = by('pt')[0];
-    if (pt) items.push(pt.pt && !pt.counted ? '<li><span>✓</span><span>Pañca-tattva mantra learned — I will recognise it between rounds and never count it as a mahā-mantra.</span></li>' : `<li><span>•</span><span>I couldn't learn the Pañca-tattva clearly.${redo('pt', 'Try again')}</span></li>`);
+    if (pt) items.push(pt.pt && !pt.counted ? '<li><span>✓</span><span>Pañca-tattva mantra learned. I will recognise it between rounds and never count it as a mahā-mantra.</span></li>' : `<li><span>•</span><span>I couldn't learn the Pañca-tattva clearly.${redo('pt', 'Try again')}</span></li>`);
     else items.push(`<li><span>•</span><span>Pañca-tattva skipped.${redo('pt', 'Add it now')}</span></li>`);
     this.inner.innerHTML = `
       ${this.stepsBar(5)}
-      <h2>Your voice is learned 🙏</h2>
+      <h2>I know your voice now</h2>
       <ul class="result-list">${items.join('')}</ul>
-      <p class="note">This first recording is your <b>clear baseline</b>. While you chant, each mantra is compared with it and shown gently as “clarity” — only to help you see, never to judge.</p>
+      <p class="note">This first recording is your <b>clear baseline</b>. While you chant, each mantra is compared with it and shown gently as “clarity”, only to help you see, never to judge.</p>
       <div class="grow"></div>
-      <button class="btn big" id="su-save">Save and start chanting</button>
-      <button class="btn line" id="su-cancel" style="margin-top:10px">Discard</button>`;
+      <button class="btn main wide" id="su-save">Save and start chanting</button>
+      <button class="btn wide" id="su-cancel" style="margin-top:10px">Discard</button>`;
     this.inner.querySelectorAll('[data-redo]').forEach((b) => (b.onclick = () => {
       const r = b.dataset.redo;
       this.redoReturn = true;
@@ -271,7 +276,7 @@ export class VoiceSetup {
       if (add) Object.assign(profile, { createdAt: this.app.profile.createdAt, updatedAt: Date.now() });
       await this.app.saveProfile(profile, !add);
       await this.close();
-      this.app.toast('Voice saved. Press “Begin chanting” whenever you are ready.');
+      this.app.toast('Voice saved. Press “Begin” whenever you are ready.');
     };
     $('#su-cancel').onclick = () => this.close();
   }

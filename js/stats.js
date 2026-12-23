@@ -18,19 +18,22 @@ export function activeMs(ms, now = null) {
   if (now != null) t -= Math.max(0, now - ms[ms.length - 1].e - LONG_PAUSE_MS);
   return Math.max(0, t);
 }
+// Everything chanted in a round in order, with the mantras held back by the clarity goal: they took time too.
+export const withSkipped = (round) => (round.below?.length ? [...round.mantras, ...round.below].sort((a, b) => a.s - b.s) : round.mantras);
 // Older saved rounds have only wall time.
 export const roundMs = (r) => r.activeMs ?? r.wallMs;
 
 // mantra: { s, e (epoch ms), c (clarity|null), v (voiced ms), l (level dB), L: [4 line clarities], m (1 = added by hand) }
-export function summarize(round, profile) {
+export function summarize(round, profile, goal = 0) {
   const ms = round.mantras;
   const auto = ms.filter((m) => !m.m);
   const start = ms.length ? ms[0].s : round.startedAt;
   const end = ms.length ? ms[ms.length - 1].e : start;
   const chantMs = auto.reduce((s, m) => s + (m.e - m.s), 0);
+  const all = withSkipped(round);
   let longPauses = 0, longPauseMs = 0;
-  for (let i = 1; i < ms.length; i++) {
-    const gap = ms[i].s - ms[i - 1].e;
+  for (let i = 1; i < all.length; i++) {
+    const gap = all[i].s - all[i - 1].e;
     if (gap > LONG_PAUSE_MS) { longPauses++; longPauseMs += gap; }
   }
   const cl = auto.map((m) => m.c).filter((c) => c != null);
@@ -51,7 +54,7 @@ export function summarize(round, profile) {
     removed: round.removed || 0,
     complete: ms.length >= round.beads,
     wallMs: Math.max(0, end - start),
-    activeMs: activeMs(ms),
+    activeMs: activeMs(all),
     chantMs,
     pauseMs: Math.max(0, end - start - chantMs),
     longPauses,
@@ -65,6 +68,11 @@ export function summarize(round, profile) {
     ptBefore: !!round.ptBefore,
     profileAt: profile ? profile.createdAt : null,
     closedBy: round.closedBy || 'count',
+    // the person's clarity goal at the time, how many of the scored mantras reached it, how many were left out
+    goal: goal || null,
+    scored: goal ? cl.length : null,
+    reached: goal ? cl.filter((c) => c >= goal).length : null,
+    leftOut: round.below?.length || 0,
   };
 }
 
@@ -73,6 +81,7 @@ export function packDetails(round) {
   return {
     id: round.id,
     t0: round.mantras.length ? round.mantras[0].s : 0,
+    b: (round.below || []).map((m) => [m.s - (round.mantras[0]?.s || 0), m.e - m.s, m.c]), // held back by the clarity goal
     m: round.mantras.map((m) => [m.s - (round.mantras[0]?.s || 0), m.e - m.s, m.c ?? -1, m.m ? 1 : 0, ...(m.L || [null, null, null, null]).map((v) => (v == null ? -1 : v))]),
   };
 }

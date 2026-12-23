@@ -1,24 +1,34 @@
-// Japa Companion — main controller.
+// Japa Companion: main controller. Counting, rounds and listening live here; js/ear hears, js/stage.js draws.
 import { kv, rounds as roundsDB, details as detailsDB, events as eventsDB, localDate } from './store.js';
 import { Listener } from './audio.js';
 import { scoreRecord, maybeMissed, learnProfile, PROFILE_VERSION, EAR } from './ear/voice.js';
 import { SoundCheck, issueText } from './soundcheck.js';
-import { summarize, packDetails, fmtDur, activeMs, roundMs } from './stats.js';
-import { SCRIPTS, clarityWord } from './texts.js';
+import { summarize, packDetails, fmtDur, activeMs, roundMs, withSkipped } from './stats.js';
+import { SCRIPTS } from './texts.js';
 import { VoiceSetup } from './setup.js';
 import { Views } from './views.js';
+import { Stage, still } from './stage.js';
+import { Reading } from './read.js';
+import { Practice } from './practice.js';
+import * as layers from './layers.js';
 
-const $ = (s) => document.querySelector(s);
+const $ = (s) => document.querySelector(s), root = document.documentElement;
 
 export const DEFAULTS = {
   name: '',
+  soulful: false, // the Soulful Japa course, practice and daily thoughts, on top of counting
   goalRounds: 16,
   beads: 108,
   script: 'roman',
   textSize: 'large',
   theme: 'auto',
+  sky: 'auto', // the light on the leaf: follows the sun, or one hour of the day
+  motion: 'full',
+  fullScreen: true,
   countMode: 'voice',
   sensitivity: 'normal',
+  clarityGoal: 0, // 0 = off, else 50-95: how close each mantra should be to the person's own clear chanting
+  belowGoal: 'mark', // 'mark' = count it and mark it, 'skip' = don't count it
   takePause: 2,
   bell: true,
   announce: true,
@@ -29,18 +39,19 @@ export const DEFAULTS = {
   micProcessing: false,
   micId: '', // '' = the device's own choice
 };
+const installed = () => ['fullscreen', 'standalone', 'minimal-ui'].some((m) => matchMedia(`(display-mode: ${m})`).matches) || navigator.standalone === true;
+const canFill = () => !!(root.requestFullscreen || root.webkitRequestFullscreen);
 
 class App {
   constructor() {
     this.listener = new Listener();
     this.sound = new SoundCheck();
-    this.setup = new VoiceSetup(this);
-    this.views = new Views(this);
     this.cur = null;
     this.todayRounds = [];
-    this.state = 'idle'; // idle | listening | starting
+    this.state = 'idle'; // idle | listening | starting | stopping
     this.lastVoiceAt = 0;
     this.wl = null;
+    this.place = 'cover';
   }
 
   async init() {
@@ -53,27 +64,109 @@ class App {
       this.profile = null;
       this.relearn = true;
     }
-    if (this.profile && (this.profile.ear !== EAR || !this.profile.weights)) this.refreshVoice();
     this.cur = (await kv.get('current')) || null;
     if (!this.cur || this.cur.beads !== this.settings.beads) this.cur = this.newRound(this.cur?.ptBefore);
+    root.dataset.motion = this.settings.motion === 'still' ? 'still' : 'full';
+    root.dataset.size = this.settings.textSize;
+    this.stage = new Stage();
+    this.setup = new VoiceSetup(this);
+    this.views = new Views(this);
+    this.reading = new Reading(this);
+    this.practice = new Practice(this);
     this.applyLook();
-    this.buildMala();
     await this.refreshToday();
     this.bind();
+    this.cover();
     this.render();
+    this.notes();
+    addEventListener('resize', () => this.notes());
+    if (this.profile && (this.profile.ear !== EAR || !this.profile.weights)) this.refreshVoice();
     this.listener.on('mantras', (m) => this.onRecords(m.recs));
     this.listener.on('level', (m) => this.onLevel(m));
     this.listener.on('quality', (q) => { if (this.state === 'listening') this.showSound(this.sound.push(q)); });
     this.listener.on('clock', (m) => this.sound.setClock(m.ratio));
-    this.listener.on('mic-lost', () => { this.pause(); this.toast('The microphone was taken by another app. Press Begin to continue.'); });
+    this.listener.on('mic-lost', () => { this.pause(); this.toast('The microphone was taken by another app. Press “Go on” to continue.'); });
     this.listener.on('file-ended', () => this.state === 'listening' && setTimeout(() => this.pause(), 1500));
     setInterval(() => this.tick(), 1000);
+    setInterval(() => { if (this.settings.sky === 'auto' && !document.hidden) this.light(); }, 300000);
     if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
     if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible' && this.state === 'listening') this.lockScreen(true);
+      if (document.visibilityState !== 'visible') return;
+      if (this.state === 'listening') this.lockScreen(true);
+      if (this.settings.sky === 'auto') this.light();
     });
     window.japa = this; // for testing from the console
+  }
+
+  // ---------- opening ----------
+  cover() {
+    const s = this.settings, h = new Date().getHours(), touch = s.fullScreen && canFill() && !installed() && !document.fullscreenElement;
+    $('#cover-hi').textContent = `Hare Kṛṣṇa${s.name ? `, ${s.name}` : ''}`;
+    $('#cover-go').textContent = touch ? 'Touch to begin' : h < 5 ? 'Before the dawn' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
+    $('#cover-window').hidden = !touch;
+    if (s.soulful) fetch('course/day.json').then((r) => r.json()).then((d) => { const n = Math.floor(Date.now() / 864e5) % d.length; this.thought = d[n]; $('#cover-word').innerHTML = ''; $('#cover-word').append(`“${d[n][0]}”`); }).catch(() => {});
+    root.dataset.place = 'cover';
+    this.stage.show('cover');
+    this.stage.reglass(50);
+    if (!touch) this.coverTimer = setTimeout(() => this.enter(false), still() ? 700 : 2600); // nothing to ask for: just go in
+  }
+  async enter(fill = true) {
+    if (this.place !== 'cover') return;
+    clearTimeout(this.coverTimer);
+    if (fill && this.settings.fullScreen && canFill() && !installed()) this.fill(true);
+    this.place = 'japa';
+    root.dataset.place = 'japa';
+    this.stage.petals(this.petalCount());
+    this.stage.show('japa', { beads: this.settings.beads, count: this.cur.mantras.length });
+    this.stage.reglass(700);
+    this.render();
+  }
+  async fill(on) {
+    try {
+      if (on) await (root.requestFullscreen ? root.requestFullscreen({ navigationUI: 'hide' }) : root.webkitRequestFullscreen());
+      else if (document.fullscreenElement) await document.exitFullscreen();
+    } catch { /* the browser said no: carry on in the window */ }
+  }
+
+  // Japa alone, or japa with the Soulful Japa course. Counts, rounds and voice are the same either way.
+  async soulful(on) {
+    this.practice.quiet();
+    await this.saveSettings({ soulful: on });
+    if (!on && ['read', 'practice', 'find'].includes(this.place)) this.go('japa');
+    this.stage.reglass(500);
+    $('#bar [data-tab=read]').classList.toggle('new', on); // the new tab lights up, so it is seen
+  }
+
+  // ---------- places ----------
+  // japa and read are the mala itself; the others are pages that come up over it.
+  go(place, arg) {
+    if (!this.settings.soulful && ['read', 'practice', 'find'].includes(place)) place = 'japa';
+    if (place === this.place && place !== 'round') { this.views.top(place); return; }
+    if (place === 'japa') { if (layers.depth()) layers.home(); else this.arrive('japa'); return; }
+    const inner = ['round', 'practice', 'find']; // opened from another page, and closing back to it
+    if (inner.includes(place) && !['japa', 'cover'].includes(this.place)) { const back = this.place; layers.push(() => this.arrive(back)); this.arrive(place, arg); return; }
+    if (inner.includes(this.place) && layers.depth() > 1) { this.then = () => this.go(place, arg); layers.pop(); return; } // step out of it first
+    if (this.place === 'cover') { this.place = 'japa'; clearTimeout(this.coverTimer); }
+    if (this.place === 'japa') layers.push(() => this.arrive('japa'));
+    this.arrive(place, arg);
+  }
+  arrive(place, arg) {
+    const paged = !['japa', 'read'].includes(place);
+    this.place = place;
+    root.dataset.place = paged ? 'page' : place;
+    root.classList.toggle('paged', paged);
+    document.querySelectorAll('#bar [data-tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === ({ round: 'journey', practice: 'read', find: 'read' }[place] || place))));
+    document.querySelectorAll('.page').forEach((p) => (p.hidden = p.id !== 'scr-' + place));
+    this.stage.cover(paged ? 1 : 0);
+    if (place === 'japa') { this.stage.petals(this.petalCount(), true); this.stage.show('japa', { beads: this.settings.beads, count: this.cur.mantras.length }); this.render(); }
+    if (['read', 'practice', 'find'].includes(place) && !this.keeping) { this.keeping = true; navigator.serviceWorker?.controller?.postMessage('keep-text'); } // the course is kept for offline once someone uses it
+    if (place === 'read') this.reading.show();
+    if (place === 'practice') this.practice.show();
+    if (place === 'find') this.practice.find();
+    if (['journey', 'round', 'settings'].includes(place)) this.views.show(place, arg);
+    this.stage.reglass(500);
+    const then = this.then; this.then = null; then?.();
   }
 
   // The listener that ships with the app has improved (or this voice came from a backup): learn the voice
@@ -87,7 +180,7 @@ class App {
       const { profile } = await learnProfile(old.takes);
       if (!profile) throw new Error('could not learn from the kept samples');
       await this.saveProfile({ ...profile, createdAt: old.createdAt, updatedAt: old.updatedAt }, false);
-      this.toast('Your voice pattern is up to date 🙏');
+      this.toast('Your voice pattern is up to date.');
     } catch (e) {
       console.warn('voice refresh:', e);
       this.relearn = !old.weights;
@@ -99,57 +192,40 @@ class App {
 
   // ---------- look ----------
   applyLook() {
-    const s = this.settings;
-    const dark = s.theme === 'dark' || (s.theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
-    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-    document.documentElement.dataset.size = s.textSize;
-    document.querySelector('meta[name=theme-color]').content = dark ? '#14110d' : '#faf6ef';
-    $('#greeting').textContent = s.name ? `Hare Kṛṣṇa, ${s.name}` : 'Japa Companion';
-    $('#today-date').textContent = new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
+    const s = this.settings, dark = s.theme === 'dark' || (s.theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
+    root.dataset.theme = dark ? 'dark' : 'light';
+    root.dataset.size = s.textSize;
+    root.dataset.soul = s.soulful ? 'on' : 'off';
+    $('#soul').setAttribute('aria-checked', String(!!s.soulful));
+    root.dataset.motion = s.motion === 'still' ? 'still' : 'full';
+    this.stage.theme(!dark);
+    this.light();
     this.renderMantraText();
+    this.stage.layout();
+  }
+  light() {
+    this.stage.sky(this.settings.sky);
   }
 
   renderMantraText(kind = 'mm') {
-    const sc = SCRIPTS[this.settings.script] || SCRIPTS.roman;
-    const box = $('#mantra-text');
+    const sc = SCRIPTS[this.settings.script] || SCRIPTS.roman, box = $('#mantra-text');
     box.classList.toggle('pt', kind === 'pt');
+    box.classList.toggle('long', kind === 'mm' && Math.max(...sc.mm.map((l) => l.length)) > 23);
     box.innerHTML = sc[kind].map((l, i) => `<span class="ln" data-i="${i}">${l}</span>`).join('');
     this.textKind = kind;
   }
-
-  buildMala() {
-    const svg = $('#mala');
-    const n = this.settings.beads;
-    const cx = 150, cy = 150, R = 132;
-    const parts = [];
-    // head bead (sumeru) at the top
-    parts.push(`<circle cx="${cx}" cy="${cy - R}" r="9" fill="var(--gold)"/>`);
-    const r = Math.max(2.2, Math.min(5.2, (Math.PI * 2 * R) / (n + 2) / 2.5));
-    for (let i = 0; i < n; i++) {
-      const a = -Math.PI / 2 + ((i + 1) * 2 * Math.PI) / (n + 1.5);
-      parts.push(`<circle class="bead" data-i="${i}" cx="${(cx + R * Math.cos(a)).toFixed(1)}" cy="${(cy + R * Math.sin(a)).toFixed(1)}" r="${r.toFixed(1)}" fill="var(--bead)"/>`);
-    }
-    svg.innerHTML = parts.join('');
-    this.beadEls = [...svg.querySelectorAll('.bead')];
-  }
+  petalCount() { const n = this.todayRounds.filter((r) => r.complete).length, g = this.settings.goalRounds; return Math.min(16, n >= g ? 16 : Math.round((n * 16) / g)); }
 
   // ---------- rounds ----------
   newRound(ptBefore = false) {
-    return { id: 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), beads: this.settings.beads, mantras: [], ptBefore: !!ptBefore, removed: 0 };
+    return { id: 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), beads: this.settings.beads, mantras: [], below: [], ptBefore: !!ptBefore, removed: 0 };
   }
-
-  async saveCur() {
-    await kv.set('current', this.cur);
-  }
-
+  async saveCur() { await kv.set('current', this.cur); }
   async refreshToday() {
     const d = localDate();
     this.todayRounds = (await roundsDB.between(d, d)).sort((a, b) => a.startedAt - b.startedAt);
   }
-
-  get roundNumber() {
-    return this.todayRounds.filter((r) => r.complete).length + 1;
-  }
+  get roundNumber() { return this.todayRounds.filter((r) => r.complete).length + 1; }
 
   mantraFromRecord(rec) {
     const sc = scoreRecord(rec, this.profile);
@@ -168,7 +244,15 @@ class App {
       if (r.cls === 'pt') await this.onPanchaTattva(r);
       else {
         this.missed = (this.missed || 0) + (r.gap ? maybeMissed(r.gap, this.pace()) : 0);
-        await this.addMantra(this.mantraFromRecord(r));
+        const m = this.mantraFromRecord(r), goal = this.settings.clarityGoal;
+        // The person's own goal. A mantra that could not be scored is never held back.
+        if (goal && m.c != null && m.c < goal && this.settings.belowGoal === 'skip') {
+          (this.cur.below ||= []).push(m);
+          this.lastMantraAt = Date.now();
+          this.showBelow();
+          this.stage.forming(0);
+          await this.saveCur();
+        } else await this.addMantra(m);
       }
     }
     this.showMissed(0);
@@ -176,14 +260,24 @@ class App {
 
   // seconds per mantra: how it has been going, or the setup's usual pace
   pace() {
-    const t = this.cur.mantras.slice(-24).map((m, i, a) => (i ? (m.s - a[i - 1].s) / 1000 : 0)).filter((d) => d > 1.2 && d < 30).sort((a, b) => a - b), set = this.profile?.naturalDur || this.profile?.clearDur || 5;
+    const all = withSkipped(this.cur), t = all.slice(-24).map((m, i, a) => (i ? (m.s - a[i - 1].s) / 1000 : 0)).filter((d) => d > 1.2 && d < 30).sort((a, b) => a - b), set = this.profile?.naturalDur || this.profile?.clearDur || 5;
     return t.length >= 8 ? Math.min(t[t.length >> 1], set * 1.6) : set;
   }
   // An honest hint instead of a wrong number: chanting was heard that did not become a count.
   showMissed(open) {
-    const n = (this.missed || 0) + (open >= 2 ? open : 0), b = $('#missed');
+    const n = (this.missed || 0) + (open >= 2 ? open : 0), b = $('#missed'), was = b.hidden;
     b.hidden = !n || this.state !== 'listening';
-    if (!b.hidden) b.textContent = `I may have missed ${n === 1 ? 'one mantra' : `about ${n} mantras`} — tap to add ${n === 1 ? 'it' : 'them'}`;
+    if (!b.hidden) b.textContent = `I may have missed ${n === 1 ? 'one mantra' : `about ${n} mantras`}. Tap to add ${n === 1 ? 'it' : 'them'}`;
+    if (was !== b.hidden) this.notes();
+  }
+  // One note at a time, the most useful first.
+  notes() {
+    const list = ['#below', '#missed', '#sound-note'].map($), short = window.innerHeight < 700, open = list.filter((e) => !e.hidden);
+    list.forEach((e) => e.classList.toggle('wait', open.indexOf(e) > 0));
+    $('.notes').classList.toggle('none', !open.length);
+    $('#japa').classList.toggle('crowded', short && !!open.length);
+    const now = open.map((e) => e.id + e.textContent).join() + short;
+    if (now !== this.noted) { this.noted = now; this.stage.reglass(100); }
   }
   async addMissed() {
     const n = this.missed || 0;
@@ -191,12 +285,31 @@ class App {
     this.showMissed(0);
     for (let i = 0; i < n; i++) await this.plusOne();
   }
+  // Mantras under the person's own clarity goal, kept aside until they say.
+  showBelow() {
+    const l = this.cur.below || [], b = $('#below'), was = b.hidden, last = l[l.length - 1], goal = this.settings.clarityGoal;
+    b.hidden = !l.length;
+    if (last) b.textContent = l.length === 1 ? `That one was ${last.c}%, below your ${goal}%. Tap to count it anyway` : `${l.length} were below your ${goal}% (the last was ${last.c}%). Tap to count them anyway`;
+    if (was !== b.hidden) this.notes();
+  }
+  async countBelow() {
+    const l = this.cur.below || [];
+    this.cur.below = [];
+    this.showBelow();
+    let round = this.cur.id, from = 0;
+    for (const m of l) {
+      if (this.cur.id !== round) { round = this.cur.id; from = Date.now(); } // the round filled up: the rest belong to the next one
+      await this.addMantra(from ? { ...m, s: from, e: from } : m);
+    }
+  }
 
   async addMantra(m) {
-    this.cur.mantras.push(m);
+    const list = this.cur.mantras;
+    list.push(m);
+    if (list.length > 1 && list[list.length - 2].s > m.s) list.sort((a, b) => a.s - b.s);
     this.lastMantraAt = Date.now();
     this.render(true);
-    if (this.cur.mantras.length >= this.cur.beads) await this.completeRound('count');
+    if (list.length >= this.cur.beads) await this.completeRound('count');
     else await this.saveCur();
   }
 
@@ -212,13 +325,13 @@ class App {
     if (n === 0) {
       this.cur.ptBefore = true;
       await this.saveCur();
-      this.toast('Pañca-tattva mantra 🙏');
+      this.toast('Pañca-tattva mantra');
     } else if (this.settings.ptCloses && straightAfter && n >= this.cur.beads - 8) {
       await this.completeRound('pt');
       this.cur.ptBefore = true;
       await this.saveCur();
     } else {
-      this.toast('Pañca-tattva mantra 🙏 (not counted)');
+      this.toast('Pañca-tattva mantra (not counted)');
     }
   }
 
@@ -226,14 +339,19 @@ class App {
     const done = this.cur;
     if (!done.mantras.length) return;
     done.closedBy = by;
-    const sum = summarize(done, this.profile);
+    const sum = summarize(done, this.profile, this.settings.clarityGoal);
     await roundsDB.put(sum);
     await detailsDB.put(packDetails(done));
     await this.refreshToday();
     this.cur = this.newRound();
     this.missed = 0;
     this.showMissed(0);
+    this.showBelow();
     await this.saveCur();
+    if (sum.complete && this.place === 'japa') {
+      this.hold = done.mantras.length; // the full count stays until the drops have run together
+      this.stage.gather(this.petalCount(), () => { this.hold = null; this.render(); });
+    }
     this.render();
     if (sum.complete) this.celebrate(sum);
     else this.toast(`Round saved with ${sum.count} mantras`);
@@ -241,20 +359,21 @@ class App {
   }
 
   celebrate(sum) {
-    const n = this.todayRounds.filter((r) => r.complete).length;
-    const goal = this.settings.goalRounds;
-    const panel = $('#overlay-panel');
+    const n = this.todayRounds.filter((r) => r.complete).length, goal = this.settings.goalRounds, panel = $('#overlay-panel'), reached = sum.goal ? `${sum.reached} of ${sum.scored} reached ${sum.goal}%` : '';
     panel.innerHTML = `
-      <div style="font-size:42px">🙏</div>
       <h2>Round ${n} complete</h2>
-      <p class="muted">${fmtDur(roundMs(sum), true)}${sum.clarity != null ? ` · clarity ${sum.clarity}` : ''}</p>
-      <p>${n >= goal ? `All ${goal} rounds done today. Hari bol!` : `${goal - n} more to reach ${goal} today.`}</p>
-      <button class="btn big" id="ov-ok">Continue</button>`;
-    $('#overlay').classList.add('show');
+      <p class="muted">${fmtDur(roundMs(sum), true)}${sum.clarity != null ? `, clarity ${sum.clarity}%` : ''}</p>
+      ${reached ? `<p class="muted">${reached}</p>` : ''}
+      <p style="margin-top:10px">${n >= goal ? `All ${goal} rounds done today. Hari bol!` : `${goal - n} more to reach ${goal} today.`}</p>
+      <div class="btn-row"><button class="btn main" id="ov-ok">Continue</button></div>`;
+    const lotus = this.stage.leaf.lotusStill(this.petalCount(), 170);
+    if (lotus) panel.prepend(lotus);
+    const wait = still() ? 0 : 1500;
+    clearTimeout(this.ovTimer); clearTimeout(this.ovOpen);
     const close = () => $('#overlay').classList.remove('show');
+    this.ovOpen = setTimeout(() => $('#overlay').classList.add('show'), wait);
     $('#ov-ok').onclick = close;
-    clearTimeout(this.ovTimer);
-    this.ovTimer = setTimeout(close, 8000);
+    this.ovTimer = setTimeout(close, wait + 7000);
     if (this.settings.vibrate && navigator.vibrate) navigator.vibrate([180, 120, 180]);
     if (this.settings.bell) this.bell();
     if (this.settings.announce && 'speechSynthesis' in window) {
@@ -310,19 +429,24 @@ class App {
     await this.saveCur();
     this.render();
   }
-  async endRoundNow() {
-    const n = this.cur.mantras.length;
-    if (!n) return this.toast('Nothing counted in this round yet');
-    const ok = await this.confirm(`End this round at ${n}?`, 'It will be saved as an unfinished round.', 'End round');
-    if (ok) await this.completeRound('manual');
+  // tapping the round's name: what can be done with it
+  roundMenu() {
+    const n = this.cur.mantras.length, done = this.todayRounds.filter((r) => r.complete).length, goal = this.settings.goalRounds;
+    this.sheet(`Round ${this.roundNumber} of ${goal}`, `${done} done today${n ? `, ${n} of ${this.cur.beads} in this one` : ''}.`, [
+      n ? ['End this round here', 'Saved as an unfinished round', () => this.completeRound('manual')] : null,
+      n ? ['Start this round again', 'Back to zero, nothing saved', async () => { if (await this.confirm(`Clear these ${n}?`, 'They will not be saved.', 'Clear', true)) { this.cur = this.newRound(this.cur.ptBefore); this.missed = 0; await this.saveCur(); this.showBelow(); this.render(); } }] : null,
+      ['See today’s rounds', done ? 'Time and clarity of each' : 'Nothing finished yet', () => this.go('journey')],
+    ]);
   }
 
   // ---------- listening ----------
   async start() {
     if (this.state !== 'idle') return;
     if (this.settings.countMode === 'tap') return;
-    if (!this.profile) return this.refreshing ? this.toast('One moment — I am still learning your voice.') : this.setup.open('full');
+    if (!this.profile) return this.refreshing ? this.toast('One moment, I am still learning your voice.') : this.setup.open('full');
     this.state = 'starting';
+    this.practice.quiet(); // nothing may play while the microphone counts
+    this.reading.hush();
     this.render();
     try {
       await this.listener.start(this.micOptions());
@@ -349,6 +473,7 @@ class App {
     this.state = 'idle';
     this.showSound(null);
     this.showMissed(0);
+    this.stage.forming(0);
     this.lockScreen(false);
     this.render();
   }
@@ -362,6 +487,7 @@ class App {
       el.textContent = text;
       el.hidden = !text;
     }
+    this.notes();
   }
 
   micErrorText(e) {
@@ -387,27 +513,25 @@ class App {
   onLevel(m) {
     if (m.voiced) this.lastVoiceAt = Date.now();
     if (this.pendingSay) this._maybeSay();
-    const lt = $('#listen');
     if (this.state === 'listening') {
-      lt.classList.toggle('voice', m.voiced);
-      const bars = lt.querySelectorAll('i');
+      const btn = $('#btn-start');
+      btn.classList.toggle('voice', m.voiced);
       const lv = Math.max(0, Math.min(1, m.snr / 30));
-      bars.forEach((b, i) => (b.style.height = Math.max(3, 14 * Math.min(1, lv * (0.6 + 0.4 * Math.sin(i * 1.7 + Date.now() / 150) ** 2))) + 'px'));
-      $('#listen-text').textContent = m.voiced ? 'Hearing you' : 'Listening';
+      if (Math.abs(lv - (this.lv ?? -1)) > 0.08) { this.lv = lv; btn.style.setProperty('--lv', lv.toFixed(2)); }
     }
     if (m.open && this.state === 'listening') this.showMissed(maybeMissed(m.open, this.pace()));
     const p = m.progress;
-    if (p && this.textKind !== 'pt') {
-      const on = p.inMantra && p.cls !== 'pt' ? p.line : -1;
-      document.querySelectorAll('#mantra-text .ln').forEach((l, i) => l.classList.toggle('on', i === on));
-      $('#mantra-progress').style.width = (p.inMantra && p.cls !== 'pt' ? Math.round(p.pos * 100) : 0) + '%';
+    if (p && this.textKind !== 'pt' && this.state === 'listening') {
+      const mm = p.inMantra && p.cls !== 'pt', on = mm ? p.line : -1;
+      if (on !== this.line) { this.line = on; document.querySelectorAll('#mantra-text .ln').forEach((l, i) => l.classList.toggle('on', i === on)); }
+      this.stage.forming(mm ? p.pos : 0);
     }
   }
 
   tick() {
     if (this.pendingSay) this._maybeSay();
-    const t = activeMs(this.cur.mantras, this.state === 'listening' ? Date.now() : null);
-    $('#chip-round-time').textContent = fmtDur(t);
+    const t = activeMs(withSkipped(this.cur), this.state === 'listening' ? Date.now() : null), text = fmtDur(t);
+    if ($('#chip-round-time').textContent !== text) $('#chip-round-time').textContent = text;
     if (this.state === 'listening' && this.settings.autoStopMin && Date.now() - this.lastVoiceAt > this.settings.autoStopMin * 60000) {
       this.pause();
       this.toast(`No chanting heard for ${this.settings.autoStopMin} minutes, so I stopped listening.`, 6000);
@@ -416,44 +540,38 @@ class App {
 
   // ---------- render ----------
   render(newBead = false) {
-    const s = this.settings, n = this.cur.mantras.length;
-    const tap = s.countMode === 'tap';
-    $('#welcome').classList.toggle('hidden', !!this.profile || tap);
+    const s = this.settings, real = this.cur.mantras.length, n = this.hold ?? real, tap = s.countMode === 'tap', on = this.state === 'listening';
+    const welcome = !this.profile && !tap;
+    $('#welcome').classList.toggle('hidden', !welcome);
     $('#welcome-relearn').hidden = !this.relearn;
     $('#btn-setup-start').disabled = !!this.refreshing;
     $('#btn-setup-start').textContent = this.refreshing ? 'Learning your saved voice again…' : 'Learn my voice';
-    $('#chant-main').classList.toggle('hidden', !this.profile && !tap);
+    $('#chant').classList.toggle('hidden', welcome);
     $('#count').textContent = n;
     $('#count-of').textContent = `of ${this.cur.beads}`;
     $('#calm-count').textContent = n;
     const rn = this.roundNumber;
     $('#round-line').textContent = `Round ${rn} of ${s.goalRounds}`;
     $('#calm-round').textContent = `Round ${rn}`;
-    this.beadEls.forEach((b, i) => {
-      b.setAttribute('fill', i < n ? 'var(--tulasi)' : 'var(--bead)');
-      if (newBead && i === n - 1) { b.classList.remove('new'); void b.getBBox(); b.classList.add('new'); }
-    });
-    const last = [...this.cur.mantras].reverse().find((m) => m.c != null);
-    $('#chip-clarity').textContent = last ? `${clarityWord(last.c)} · ${last.c}` : 'Clarity —';
-    $('#chip-clarity-dot').style.background = last ? (last.c >= 70 ? 'var(--tulasi)' : 'var(--soft)') : 'var(--bead)';
+    // the drops
+    const goal = s.clarityGoal, st = this.stage;
+    if (!st.gathering && st.rounds !== this.petalCount()) st.petals((st.rounds = this.petalCount()));
+    if (!st.gathering) this.cur.mantras.forEach((m, i) => (st.low[i] = goal && m.c != null && m.c < goal ? 1 : 0));
+    if (this.place === 'japa') { st.beads = this.cur.beads; if (st.count !== real || newBead) st.drop(real, newBead); else st.aim(); st.wake(); }
+    const last = this.cur.mantras.findLast((m) => m.c != null);
+    $('#chip-clarity').textContent = last ? `${last.c}% clear` : '';
     const btn = $('#btn-start');
     btn.classList.toggle('hidden', tap);
-    const label = { idle: 'Begin chanting', starting: 'Starting…', listening: 'Pause', stopping: 'Pausing…' }[this.state];
-    $('#btn-start-label').textContent = label;
-    btn.classList.toggle('ghost', this.state === 'listening');
-    const lt = $('#listen');
-    if (this.state !== 'listening') {
-      lt.classList.remove('voice');
-      $('#listen-text').textContent = tap ? 'Tap the beads to count' : this.state === 'idle' ? (n ? 'Paused' : 'Ready') : '…';
-      lt.querySelectorAll('i').forEach((b) => (b.style.height = '3px'));
-      $('#mantra-progress').style.width = '0%';
+    $('#btn-start-label').textContent = { idle: n ? 'Go on' : 'Begin', starting: 'Starting…', listening: 'Pause', stopping: 'Pausing…' }[this.state];
+    if (root.classList.contains('chanting') !== on) { root.classList.toggle('chanting', on); root.classList.toggle('listening', on); st.follow(750); setTimeout(() => (st.calm = this.state === 'listening'), 800); }
+    if (!on) {
+      btn.classList.remove('voice');
+      this.line = -1;
       document.querySelectorAll('#mantra-text .ln').forEach((l) => l.classList.remove('on'));
     }
-    $('#chant-hint').textContent = tap
-      ? 'Tap anywhere on the beads to count one mantra.'
-      : this.state === 'listening'
-        ? 'Chant at your own pace. Pauses are fine — the count waits for you.'
-        : 'Sit where you sat when I learned your voice. The count follows your voice — no need to touch anything.';
+    $('#chant-hint').textContent = on || real || this.todayRounds.length ? '' : tap ? 'Tap anywhere to count one mantra' : 'Sit where you sat when I learned your voice';
+    st.reglass(60);
+    this.showBelow();
     this.tick();
   }
 
@@ -466,18 +584,41 @@ class App {
     this.toastTimer = setTimeout(() => t.classList.remove('show'), ms);
   }
 
-  confirm(title, body, okText = 'OK', danger = false) {
+  dialog(fillPanel) {
     return new Promise((resolve) => {
-      const panel = $('#overlay-panel');
-      panel.innerHTML = `<h2></h2><p class="muted"></p><div class="btn-row"><button class="btn ghost" id="cf-no">Cancel</button><button class="btn ${danger ? 'danger' : ''}" id="cf-yes"></button></div>`;
+      const panel = $('#overlay-panel'), ov = $('#overlay');
+      clearTimeout(this.ovTimer); clearTimeout(this.ovOpen);
+      let out;
+      layers.push(() => { ov.classList.remove('show'); ov.onclick = null; resolve(out); });
+      const done = (v) => { out = v; layers.pop(); };
+      ov.onclick = (e) => { if (e.target === ov) done(); };
+      fillPanel(panel, done);
+      ov.classList.add('show');
+      panel.querySelector('button')?.focus({ preventScroll: true });
+    });
+  }
+  confirm(title, body, okText = 'OK', danger = false) {
+    return this.dialog((panel, done) => {
+      panel.innerHTML = `<h2></h2><p class="muted"></p><div class="btn-row"><button class="btn" id="cf-no">Cancel</button><button class="btn ${danger ? 'danger' : 'main'}" id="cf-yes"></button></div>`;
       panel.querySelector('h2').textContent = title;
       panel.querySelector('p').textContent = body;
       $('#cf-yes').textContent = okText;
-      $('#overlay').classList.add('show');
-      const done = (v) => { $('#overlay').classList.remove('show'); resolve(v); };
       $('#cf-no').onclick = () => done(false);
       $('#cf-yes').onclick = () => done(true);
     });
+  }
+  // a short list of things to do; items: [title, detail, action]
+  async sheet(title, body, items) {
+    items = items.filter(Boolean);
+    const pick = await this.dialog((panel, done) => {
+      panel.innerHTML = `<h2></h2><p class="muted"></p><div class="rows">${items.map((_, i) => `<button class="row-b" data-i="${i}"><span></span><span><b></b><small></small></span></button>`).join('')}</div><div class="btn-row"><button class="btn" id="cf-no">Close</button></div>`;
+      panel.querySelector('h2').textContent = title;
+      const p = panel.querySelector('p'); p.textContent = body; p.hidden = !body;
+      panel.querySelectorAll('.row-b').forEach((b, i) => { b.firstElementChild.remove(); b.querySelector('b').textContent = items[i][0]; const sm = b.querySelector('small'); sm.textContent = items[i][1] || ''; sm.hidden = !items[i][1]; b.onclick = () => done(i); });
+      $('#cf-no').onclick = () => done();
+    });
+    if (pick != null) await items[pick][2]?.();
+    return pick;
   }
 
   async saveSettings(patch) {
@@ -488,9 +629,10 @@ class App {
       if (!this.cur.mantras.length) this.cur = this.newRound(this.cur.ptBefore);
       else this.cur.beads = patch.beads;
       await this.saveCur();
-      this.buildMala();
+      this.stage.path = null;
     }
     if (patch.sensitivity && this.state === 'listening') this.listener.send({ type: 'sens', sensitivity: patch.sensitivity });
+    if ('fullScreen' in patch && !installed()) this.fill(patch.fullScreen);
     this.applyLook();
     this.render();
   }
@@ -509,20 +651,30 @@ class App {
   }
 
   bind() {
+    $('#cover').onclick = (e) => this.enter(!e.target.closest('#cover-window'));
     $('#btn-start').onclick = () => (this.state === 'listening' ? this.pause() : this.start());
     $('#btn-plus').onclick = () => this.plusOne();
     $('#missed').onclick = () => this.addMissed();
+    $('#below').onclick = () => this.countBelow();
     $('#btn-minus').onclick = () => this.minusOne();
-    $('#btn-end').onclick = () => this.endRoundNow();
+    $('#round-line').onclick = () => this.roundMenu();
     $('#btn-setup-start').onclick = () => this.setup.open('full');
     $('#btn-tap-mode').onclick = () => this.saveSettings({ countMode: 'tap' });
-    $('#mala-wrap').onclick = () => { if (this.settings.countMode === 'tap') this.plusOne(); };
     $('#btn-calm').onclick = () => $('#calm').classList.add('show');
     $('#calm').onclick = () => $('#calm').classList.remove('show');
-    document.querySelectorAll('nav.tabs button').forEach((b) => (b.onclick = () => this.views.show(b.dataset.tab)));
+    $('#btn-settings').onclick = () => this.go('settings');
+    $('#pages').addEventListener('click', (e) => { if (e.target.closest('[data-back]')) layers.pop(); });
+    $('#soul').onclick = () => this.soulful(!this.settings.soulful);
+    document.querySelectorAll('#bar [data-tab]').forEach((b) => (b.onclick = () => this.go(b.dataset.tab)));
+    this.stage.ontap = () => { if (this.place === 'japa' && this.settings.countMode === 'tap') this.plusOne(); };
+    this.stage.onpick = (i, settled) => this.reading.pick(i, settled);
+    this.stage.onswipe = (d) => { if (this.place === 'read') this.reading.swipe(d); };
     document.addEventListener('keydown', (e) => {
-      if (e.target.closest('input,select,textarea')) return;
-      if (this.views.current !== 'chant') return;
+      if (e.target.closest('input,select,textarea') || layers.depth() > (this.place === 'read' ? 1 : 0)) return;
+      if (this.place === 'cover') { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); this.enter(true); } return; }
+      if (this.place === 'read') { this.reading.key(e); return; }
+      if (this.place !== 'japa' || $('#setup').classList.contains('show')) return;
+      if (e.key === ' ' && e.target.closest('button')) return;
       if (e.key === ' ' && this.settings.countMode === 'tap') { e.preventDefault(); this.plusOne(); }
       else if (e.key === ' ') { e.preventDefault(); $('#btn-start').click(); }
       else if (e.key === '+' || e.key === '=') this.plusOne();
@@ -535,5 +687,8 @@ class App {
 const app = new App();
 app.init().catch((e) => {
   console.error(e);
-  document.body.insertAdjacentHTML('afterbegin', `<p style="padding:20px;color:#b3261e">Could not start: ${String(e.message || e)}</p>`);
+  const p = document.createElement('p');
+  p.style.cssText = 'position:fixed;z-index:99;inset:auto 16px 16px;padding:16px;background:#fff;color:#8c1d18;border-radius:16px';
+  p.textContent = `Could not start: ${e.message || e}`;
+  document.body.append(p);
 });
