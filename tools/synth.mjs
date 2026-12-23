@@ -53,3 +53,15 @@ for (const [voice, { words, pt }] of Object.entries(VOICES)) {
   execFileSync('touch', [join(dir, 'done')]);
   console.log('voice done', voice);
 }
+
+// Wider range of paces: a very slow "clear" take and the fast pace of real japa (≈3–4 s a mantra).
+const PACE_RATES = [90, 280, 340];
+for (const [voice, { words }] of Object.entries(VOICES)) {
+  const dir = join(out, voice);
+  if (existsSync(join(dir, 'done-pace'))) continue;
+  mkdirSync(dir, { recursive: true });
+  const full = MANTRA.map((w) => words[w]).join(' ');
+  PACE_RATES.forEach((r) => PITCH.forEach((p, pi) => synth(voice, p + full, r, join(dir, `mantra_r${r}_p${pi}`))));
+  execFileSync('touch', [join(dir, 'done-pace')]);
+  console.log('pace clips done', voice);
+}

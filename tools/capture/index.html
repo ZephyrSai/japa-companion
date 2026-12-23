@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Japa Companion – voice samples</title>
+<style>
+  :root { --bg:#faf6ef; --card:#fff; --text:#2a2219; --muted:#6f6455; --line:#e7dccb; --accent:#c0602a; --ok:#2e7d46; --rec:#c62828; --warn:#9a6a00; --warnbg:#fbf1d9; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#14110d; --card:#1f1a14; --text:#f3ece0; --muted:#b3a794; --line:#3a3127; --accent:#e8924d; --ok:#5cb877; --rec:#ef5350; --warn:#e0b452; --warnbg:#2c2416; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:17px/1.5 system-ui,-apple-system,sans-serif; }
+  main { max-width: 720px; margin: 0 auto; padding: 20px 16px 60px; }
+  h1 { font-size: 1.4em; margin: 0 0 4px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:16px; margin:14px 0; }
+  .card h2 { font-size:1.05em; margin:0 0 6px; }
+  .muted { color:var(--muted); } .small { font-size:.85em; }
+  select, input[type=text], input[type=number] { font:inherit; color:inherit; background:var(--bg); border:1px solid var(--line); border-radius:10px; padding:8px 10px; }
+  select { width:100%; }
+  button { font:inherit; border:0; border-radius:999px; padding:10px 18px; min-height:46px; font-weight:600; cursor:pointer; background:var(--line); color:var(--text); }
+  button.primary { background:var(--accent); color:#fff; }
+  button.rec { background:var(--rec); color:#fff; }
+  button:disabled { opacity:.4; cursor:default; }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:10px; }
+  .meter { height:10px; border-radius:6px; background:var(--line); overflow:hidden; flex:1; min-width:160px; }
+  .meter i { display:block; height:100%; width:0; background:var(--ok); transition:width .08s linear; }
+  .status { font-weight:600; }
+  .status.ok { color:var(--ok); } .status.recording { color:var(--rec); }
+  .say { font-family: Georgia, serif; text-align:center; line-height:1.6; margin:8px 0; }
+  audio { width:100%; margin-top:8px; }
+  .done-badge { color:var(--ok); font-weight:700; }
+  .verdict { margin-top:10px; padding:10px 12px; border-radius:12px; font-size:.9em; background:var(--bg); }
+  .verdict.warn { background:var(--warnbg); color:var(--text); border:1px solid var(--warn); }
+  .verdict b { font-weight:650; }
+  label.check { display:flex; gap:8px; align-items:center; }
+  code { font-size:.9em; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Voice samples for Japa Companion</h1>
+  <p class="muted">Records your chanting on this computer and saves it to the project's <code>samples</code> folder, so the counting can be tested on your real voice. Nothing is uploaded anywhere. <b>Please save every recording, even a bad one</b> — the bad ones show what goes wrong.</p>
+  <p class="muted small">Do the steps once with the <b>Bluetooth earbuds</b>, then choose the <b>Mac's microphone</b> and do them again. After each recording the page checks it with the app's own listening engine and says what it heard.</p>
+
+  <div class="card">
+    <h2>Microphone</h2>
+    <div class="row"><button class="primary" id="allow">Allow the microphone</button><span class="muted small" id="allow-note">needed once, so the list below shows names</span></div>
+    <div class="row"><select id="dev" disabled></select></div>
+    <div class="row"><label class="small muted" for="mic">Save as</label><input type="text" id="mic" size="14" placeholder="earpods"><span class="muted small" id="rate"></span></div>
+    <div class="row"><label class="check small"><input type="checkbox" id="cleanup"> Use the browser's own sound cleanup (noise suppression and automatic volume). Saved as separate files.</label></div>
+    <div class="row"><span class="small muted">Level</span><div class="meter"><i id="lvl"></i></div></div>
+  </div>
+
+  <div class="card">
+    <h2>For reference</h2>
+    <div class="say">Hare Kṛṣṇa Hare Kṛṣṇa · Kṛṣṇa Kṛṣṇa Hare Hare<br>Hare Rāma Hare Rāma · Rāma Rāma Hare Hare</div>
+    <div class="say small muted">jaya śrī-kṛṣṇa-caitanya prabhu-nityānanda<br>śrī-advaita gadādhara śrīvāsādi-gaura-bhakta-vṛnda</div>
+  </div>
+
+  <div id="steps"></div>
+</main>
+<script type="module">
+import { Engine } from '/js/ear/engine.js';
+import { SoundCheck, issueText, isBluetooth } from '/js/soundcheck.js';
+
+const STEPS = [
+  { id: 'clear', title: '1 · Three clear mantras', help: 'As in the app’s setup: chant one mantra the way you want to be heard, then pause about 3 seconds. Do this three times, then press Stop.' },
+  { id: 'natural', title: '2 · Three at your usual pace', help: 'Chant three mantras one after another, the way you normally chant. Press Stop after the third.' },
+  { id: 'pt', title: '3 · Pañca-tattva', help: 'Chant the Pañca-tattva mantra once, as you do after a round. Then press Stop.' },
+  { id: 'japa', title: '4 · Real chanting (about 2 minutes)', help: 'Chant exactly as you do in your daily japa, for about 2 minutes. Afterwards type roughly how many mantras you chanted.', count: true },
+  { id: 'free', title: 'Any sample', help: 'Record anything you want me to hear — each recording is saved on its own (sample-1, sample-2, …), exactly as the microphone gave it.', free: true },
+];
+const $ = (s) => document.querySelector(s);
+let ctx = null, stream = null, src = null, node = null, analyser = null, track = null, recording = null, freeN = 0;
+const takes = {}; // step id -> { blob, native, report }
+
+const WORKLET = `class Rec extends AudioWorkletProcessor {
+  constructor() { super(); this.on = false; this.port.onmessage = (e) => (this.on = e.data); }
+  process(inputs) { const ch = inputs[0] && inputs[0][0]; if (this.on && ch) this.port.postMessage(ch.slice(0)); return true; }
+}
+registerProcessor('rec', Rec);`;
+
+function guessName(label) {
+  const l = (label || '').toLowerCase();
+  if (isBluetooth(l) || /earpod|bose|sony|jabra|beats/.test(l)) return 'earpods';
+  if (/macbook|built-in|internal|imac/.test(l)) return 'mac-mic';
+  return l.replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 20) || 'mic';
+}
+
+async function listDevices(selectId) {
+  const devs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput');
+  const sel = $('#dev');
+  sel.innerHTML = devs.map((d) => `<option value="${d.deviceId}">${d.label || 'Microphone'}</option>`).join('');
+  if (selectId) sel.value = selectId;
+  sel.disabled = false;
+}
+
+// Same order as the app: open the microphone first, then a fresh audio context.
+async function useDevice(id) {
+  if (stream) stream.getTracks().forEach((t) => t.stop());
+  if (ctx) { try { await ctx.close(); } catch {} ctx = null; }
+  const cleanup = $('#cleanup').checked;
+  stream = await navigator.mediaDevices.getUserMedia({
+    audio: { deviceId: id ? { exact: id } : undefined, echoCancellation: cleanup, noiseSuppression: cleanup, autoGainControl: cleanup, channelCount: 1 },
+  });
+  track = stream.getAudioTracks()[0];
+  ctx = new AudioContext({ latencyHint: 'playback' });
+  await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], { type: 'text/javascript' })));
+  node = new AudioWorkletNode(ctx, 'rec');
+  node.port.onmessage = (e) => recording && recording.chunks.push(e.data);
+  const mute = ctx.createGain(); mute.gain.value = 0;
+  node.connect(mute).connect(ctx.destination);
+  analyser = ctx.createAnalyser(); analyser.fftSize = 1024;
+  src = ctx.createMediaStreamSource(stream);
+  src.connect(node); src.connect(analyser);
+  await ctx.resume();
+  const st = track.getSettings();
+  $('#rate').textContent = `microphone ${st.sampleRate ? st.sampleRate + ' Hz' : 'rate unknown'} · recording at ${ctx.sampleRate} Hz`;
+  $('#mic').value = guessName(track.label);
+  document.querySelectorAll('[data-rec]').forEach((b) => (b.disabled = false));
+}
+
+function meter() {
+  const buf = new Float32Array(1024);
+  const tick = () => {
+    if (analyser) {
+      analyser.getFloatTimeDomainData(buf);
+      let s = 0; for (const v of buf) s += v * v;
+      const db = 10 * Math.log10(s / buf.length + 1e-12);
+      $('#lvl').style.width = Math.max(0, Math.min(100, ((db + 70) / 60) * 100)) + '%';
+    }
+    requestAnimationFrame(tick);
+  };
+  tick();
+}
+
+function wav(chunks, rate) {
+  const n = chunks.reduce((a, c) => a + c.length, 0);
+  const buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+  const w = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVE'); w(12, 'fmt ');
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  w(36, 'data'); v.setUint32(40, n * 2, true);
+  let o = 44;
+  for (const c of chunks) for (const x of c) { v.setInt16(o, Math.max(-1, Math.min(1, x)) * 32767, true); o += 2; }
+  return new Blob([buf], { type: 'audio/wav' });
+}
+
+// Run the app's own engine over what was recorded: what would the app say about this sound?
+function check(chunks, rate, wallSec) {
+  const sound = new SoundCheck(), quals = [];
+  const eng = new Engine(rate, (m) => { if (m.type === 'quality') { quals.push(m); sound.push(m); } });
+  for (const c of chunks) eng.process(c);
+  const secs = quals.reduce((a, q) => a + q.sec, 0) || 1;
+  const avg = (k) => quals.reduce((a, q) => a + q[k] * q.sec, 0) / secs;
+  const snr = quals.filter((q) => q.voicedSec >= 0.3).map((q) => q.snr).sort((a, b) => a - b);
+  const sec = chunks.reduce((a, c) => a + c.length, 0) / rate;
+  const timing = wallSec > 0 ? sec / wallSec : 1;
+  if (timing < 0.95) sound.seen.add('breaking');
+  return {
+    sec: +sec.toFixed(2), wallSec: +wallSec.toFixed(2), timing: +timing.toFixed(3),
+    voiceAboveBackgroundDb: snr.length ? +snr[snr.length >> 1].toFixed(1) : null,
+    lostPct: +avg('lost').toFixed(2), silentPct: +avg('gated').toFixed(2), clipPct: +avg('clip').toFixed(2),
+    issues: [...sound.seen],
+  };
+}
+
+function verdictHtml(r) {
+  const bt = isBluetooth(track && track.label);
+  const lines = r.issues.length ? r.issues.map((i) => issueText(i, bt, 'record')) : ['The app would hear this clearly.'];
+  return `<b>${r.issues.length ? '⚠ ' : '✓ '}${lines.join(' ')}</b><br><span class="small muted">voice ${r.voiceAboveBackgroundDb ?? '–'} dB above background (counting misses below about 5) · sound lost ${r.lostPct}% · clipped ${r.clipPct}% · ${r.sec} s of sound in ${r.wallSec} s of clock${r.timing < 0.95 ? ' — sound went missing' : ''}</span>`;
+}
+
+function render() {
+  $('#steps').innerHTML = STEPS.map((s) => `
+    <div class="card" id="st-${s.id}">
+      <h2>${s.title} <span class="done-badge" id="badge-${s.id}"></span></h2>
+      <p class="muted">${s.help}</p>
+      <div class="row">
+        <button class="rec" data-rec="${s.id}" disabled>Record</button>
+        <span class="status" id="status-${s.id}"></span>
+      </div>
+      ${s.count ? `<div class="row"><label for="count-${s.id}">About how many mantras?</label><input id="count-${s.id}" type="number" min="0" max="500" style="width:90px"></div>` : ''}
+      <audio id="play-${s.id}" controls hidden></audio>
+      <div class="verdict" id="verdict-${s.id}" hidden></div>
+      <div class="row"><button class="primary" data-save="${s.id}" disabled>Save</button><span class="small muted" id="saved-${s.id}"></span></div>
+    </div>`).join('');
+  document.querySelectorAll('[data-rec]').forEach((b) => (b.onclick = () => toggle(b.dataset.rec, b)));
+  document.querySelectorAll('[data-save]').forEach((b) => (b.onclick = () => save(b.dataset.save, b)));
+}
+
+function toggle(id, btn) {
+  if (recording && recording.id !== id) return;
+  if (!recording) {
+    // the browser's own recording runs alongside, as a reference: if it sounds fine and ours
+    // doesn't, the problem is in how the page receives the sound, not in the microphone
+    let rec = null;
+    try { rec = new MediaRecorder(stream); rec.chunks = []; rec.ondataavailable = (e) => e.data.size && rec.chunks.push(e.data); rec.start(1000); } catch { rec = null; }
+    recording = { id, chunks: [], t0: performance.now(), rec };
+    node.port.postMessage(true);
+    btn.textContent = 'Stop';
+    document.querySelectorAll('[data-rec]').forEach((b) => (b.disabled = b !== btn));
+    const st = $('#status-' + id); st.className = 'status recording';
+    recording.timer = setInterval(() => (st.textContent = '● Recording ' + Math.round((performance.now() - recording.t0) / 1000) + ' s'), 250);
+    return;
+  }
+  node.port.postMessage(false);
+  clearInterval(recording.timer);
+  const { chunks, t0, rec } = recording;
+  const wallSec = (performance.now() - t0) / 1000;
+  recording = null;
+  const finish = (native) => {
+    const blob = wav(chunks, ctx.sampleRate);
+    const report = check(chunks, ctx.sampleRate, wallSec);
+    takes[id] = { blob, native, report };
+    btn.textContent = 'Record again';
+    document.querySelectorAll('[data-rec]').forEach((b) => (b.disabled = false));
+    const st = $('#status-' + id); st.className = 'status'; st.textContent = `${report.sec.toFixed(1)} s recorded — listen, then Save`;
+    const a = $('#play-' + id); a.src = URL.createObjectURL(blob); a.hidden = false;
+    const v = $('#verdict-' + id); v.innerHTML = verdictHtml(report); v.hidden = false; v.classList.toggle('warn', report.issues.length > 0);
+    $(`[data-save="${id}"]`).disabled = false;
+    $('#saved-' + id).textContent = '';
+  };
+  if (rec && rec.state !== 'inactive') { rec.onstop = () => finish(new Blob(rec.chunks, { type: rec.mimeType })); rec.stop(); }
+  else finish(null);
+}
+
+const extOf = (mime) => (/webm/.test(mime) ? 'webm' : /mp4|aac|m4a/.test(mime) ? 'mp4' : /ogg/.test(mime) ? 'ogg' : null);
+
+async function save(id, btn) {
+  const mic = $('#mic').value.trim() || guessName(track && track.label);
+  const t = takes[id];
+  let step = id === 'free' ? `sample-${++freeN}` : id;
+  if ($('#cleanup').checked) step += '-cleanup';
+  btn.disabled = true;
+  try {
+    const r = await fetch(`/save?mic=${encodeURIComponent(mic)}&step=${step}`, { method: 'POST', body: t.blob });
+    if (!r.ok) throw new Error(r.status);
+    const j = await r.json();
+    const ext = t.native && extOf(t.native.type);
+    if (ext) await fetch(`/save?mic=${encodeURIComponent(mic)}&step=${step}-browser&ext=${ext}`, { method: 'POST', body: t.native });
+    const count = $('#count-' + id) ? $('#count-' + id).value : undefined;
+    await fetch(`/meta?mic=${encodeURIComponent(mic)}`, { method: 'POST', body: JSON.stringify({
+      deviceLabel: track.label, deviceSettings: track.getSettings(), contextRate: ctx.sampleRate, userAgent: navigator.userAgent,
+      [step]: { ...t.report, cleanup: $('#cleanup').checked, ...(count ? { mantrasSaid: +count } : {}) },
+    }) });
+    $('#saved-' + id).textContent = 'Saved to ' + j.file + (ext ? ' (and the browser’s own copy)' : '');
+    $('#badge-' + id).textContent = '✓';
+    $('#status-' + id).className = 'status ok';
+    if (id === 'free') btn.disabled = true;
+  } catch (e) {
+    $('#saved-' + id).textContent = 'Could not save (' + e.message + '). Is the capture server still running?';
+    btn.disabled = false;
+  }
+}
+
+$('#allow').onclick = async () => {
+  try {
+    await useDevice();
+    await listDevices(track.getSettings().deviceId);
+    $('#allow').hidden = true; $('#allow-note').textContent = '';
+  } catch (e) { $('#allow-note').textContent = 'Microphone not available: ' + e.message; }
+};
+$('#dev').onchange = (e) => useDevice(e.target.value).catch((err) => alert(err.message));
+$('#cleanup').onchange = () => track && useDevice($('#dev').value).catch((err) => alert(err.message));
+navigator.mediaDevices.addEventListener?.('devicechange', () => track && listDevices($('#dev').value));
+render();
+meter();
+</script>
+</body>
+</html>

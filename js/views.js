@@ -3,14 +3,18 @@ import { rounds as roundsDB, details as detailsDB, events as eventsDB, kv, expor
 import { dayAggregate, lastNDates, streak, fmtDur, fmtNum, unpackDetails, roundMs } from './stats.js';
 import { barChart, lineChart, heatmap, ringSVG } from './charts.js';
 import { SCRIPTS, LINE_NAMES, clarityWord } from './texts.js';
-import { Engine } from './engine/engine.js';
-import { scoreRecord } from './engine/calib.js';
+import { Engine } from './ear/engine.js';
+import { scoreRecord } from './ear/voice.js';
+import { MicPicker } from './mics.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const timeOf = (ms) => new Date(ms).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 const dayLabel = (d) => new Date(d + 'T12:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 const kpi = (label, value, sub = '') => `<div class="kpi"><div class="label">${label}</div><div class="value">${value}</div>${sub ? `<div class="sub">${sub}</div>` : ''}</div>`;
+
+const toText = (q) => { let o = ''; for (let i = 0; i < q.length; i += 8192) o += String.fromCharCode(...q.subarray(i, i + 8192)); return btoa(o); };
+const fromText = (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
 
 export class Views {
   constructor(app) {
@@ -213,7 +217,7 @@ export class Views {
     const sel = (key, opts) => `<select data-key="${key}">${opts.map(([v, l]) => `<option value="${v}" ${String(s[key]) === String(v) ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
     const sw = (key) => `<label class="switch"><input type="checkbox" data-key="${key}" ${s[key] ? 'checked' : ''}><span></span></label>`;
     const seg = (key, opts) => `<div class="seg" data-seg="${key}">${opts.map(([v, l]) => `<button data-v="${v}" aria-pressed="${s[key] === v}">${l}</button>`).join('')}</div>`;
-    const clears = p ? p.templates.filter((t) => !t.reduced && t.kind !== 'pt').length : 0;
+    const samples = p ? p.takes.reduce((n, t) => n + (t.mantras || 0), 0) : 0;
     el.innerHTML = `
       <h2 style="font-size:1.2em;margin:6px 0">Settings</h2>
       <div class="card">
@@ -239,6 +243,7 @@ export class Views {
       </div>
       <div class="card">
         <h2>Listening</h2>
+        <div id="st-mic"></div>
         <div class="set-row stack"><div class="lbl">How strict<small>Gentle also counts mantras that are hard to hear</small></div>${seg('sensitivity', [['lenient', 'Gentle'], ['normal', 'Normal'], ['strict', 'Strict']])}</div>
         <div class="set-row"><div class="lbl">Stop listening after silence</div>${sel('autoStopMin', [[0, 'Never'], [10, '10 min'], [20, '20 min'], [40, '40 min']])}</div>
         <div class="set-row"><div class="lbl">Pause that ends a setup recording</div>${sel('takePause', [[1.5, '1.5 s'], [2, '2 s'], [3, '3 s'], [4, '4 s']])}</div>
@@ -246,9 +251,9 @@ export class Views {
       </div>
       <div class="card">
         <h2>Your voice</h2>
-        ${p ? `<p class="muted small">Learned ${new Date(p.createdAt).toLocaleDateString()}${p.updatedAt ? `, more samples added ${new Date(p.updatedAt).toLocaleDateString()}` : ''} · ${clears} mantra samples · ${p.templates.some((t) => t.kind === 'pt') ? 'Pañca-tattva learned' : 'no Pañca-tattva'}<br>Clear mantra ≈ ${p.clearDur.toFixed(1)} s${p.naturalDur ? ` · usual pace ≈ ${p.naturalDur.toFixed(1)} s` : ''}</p>` : '<p class="muted small">Not learned yet.</p>'}
-        <div class="btn-col">${p ? '<button class="btn ghost" id="st-add">Add 2 more samples</button>' : ''}<button class="btn ghost" id="st-relearn">${p ? 'Learn again from the start' : 'Learn my voice'}</button></div>
-        <p class="muted small">If counting misses mantras, add samples chanted the way you usually chant. Learn again if your voice or the room has changed a lot.</p>
+        ${p ? `<p class="muted small">Learned ${new Date(p.createdAt).toLocaleDateString()}${p.updatedAt ? `, more samples added ${new Date(p.updatedAt).toLocaleDateString()}` : ''} · ${samples} mantra samples · ${p.pt ? 'Pañca-tattva learned' : 'no Pañca-tattva'}<br>Clear mantra ≈ ${p.clearDur.toFixed(1)} s${p.naturalDur ? ` · usual pace ≈ ${p.naturalDur.toFixed(1)} s` : ''}</p>` : '<p class="muted small">Not learned yet.</p>'}
+        <div class="btn-col">${p ? '<button class="btn ghost" id="st-add">Add more samples</button>' : ''}<button class="btn ghost" id="st-relearn">${p ? 'Learn again from the start' : 'Learn my voice'}</button></div>
+        <p class="muted small">If counting misses mantras, add samples: three mantras at your usual pace, twice. Then it learns from everything again. Learn again if your voice or the room has changed a lot.</p>
       </div>
       <div class="card">
         <h2>Check a recording</h2>
@@ -268,10 +273,11 @@ export class Views {
       </div>
       <div class="card">
         <h2>About</h2>
-        <p class="small">Japa Companion listens to your chanting and counts each Hare Kṛṣṇa mahā-mantra by comparing it with how <em>you</em> chant. It also recognises the Pañca-tattva mantra and never counts it as a mahā-mantra.</p>
+        <p class="small">Japa Companion listens to your chanting and counts each Hare Kṛṣṇa mahā-mantra by listening for its words, tuned to how <em>you</em> chant. It also recognises the Pañca-tattva mantra and never counts it as a mahā-mantra.</p>
         <p class="small muted">Private by design: no account, no internet needed after the first visit, no audio is stored, nothing is sent anywhere. Clarity is a gentle guide based on your own voice — it is not a judgement.</p>
       </div>`;
 
+    new MicPicker(app, $('#st-mic'));
     const save = (patch) => app.saveSettings(patch).then(() => this.settings());
     el.querySelectorAll('select[data-key]').forEach((x) => (x.onchange = () => {
       const v = x.value;
@@ -315,7 +321,8 @@ export class Views {
       for (let c = 0; c < buf.numberOfChannels; c++) { const d = buf.getChannelData(c); for (let i = 0; i < n; i++) mono[i] += d[i] / buf.numberOfChannels; }
       const recs = [];
       const eng = new Engine(buf.sampleRate, (m) => { if (m.type === 'mantras') recs.push(...m.recs); });
-      eng.setProfile(app.profile, app.settings.sensitivity);
+      eng.setSensitivity(app.settings.sensitivity);
+      eng.setWeights(app.profile.weights);
       eng.setMode('count');
       const step = buf.sampleRate * 10;
       for (let i = 0; i < n; i += step) {
@@ -326,10 +333,10 @@ export class Views {
       }
       eng.finish();
       const mm = recs.filter((r) => r.cls === 'mm'), pt = recs.filter((r) => r.cls === 'pt');
-      const cl = mm.map((r) => scoreRecord(r, app.profile).c);
+      const cl = mm.map((r) => scoreRecord(r, app.profile).c).filter((c) => c != null);
       const avg = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0);
       out.innerHTML = `<b>${mm.length} mahā-mantras</b>${pt.length ? ` and ${pt.length} Pañca-tattva` : ''} in ${fmtDur(n / buf.sampleRate * 1000, true)} of audio.<br>
-        ${mm.length ? `Average ${avg(mm.map((r) => r.end - r.start)).toFixed(1)} s per mantra · clarity ${Math.round(avg(cl))}.` : 'If this recording does contain chanting, try “Add 2 more samples”, or set “How strict” to Gentle.'}`;
+        ${mm.length ? `Average ${avg(mm.map((r) => r.end - r.start)).toFixed(1)} s per mantra · clarity ${Math.round(avg(cl))}.` : 'If this recording does contain chanting, try “Add more samples”, or set “How strict” to Gentle.'}`;
       this.lastCheck = { mm: mm.length, pt: pt.length, recs };
     } catch (e) {
       out.textContent = 'Could not read that file: ' + (e.message || e);
@@ -346,9 +353,11 @@ export class Views {
   }
 
   async backupText() {
-    const data = await exportAll();
-    // voice patterns are Float32Arrays: write them as short number lists (4 decimals is far below their noise)
-    return JSON.stringify({ app: 'japa-companion', version: 1, exportedAt: new Date().toISOString(), data }, (k, v) => (v instanceof Float32Array ? Array.from(v, (x) => +x.toFixed(4)) : v));
+    const data = await exportAll(), p = data.kv.profile;
+    delete data.kv.profileOld;
+    // the voice: only the small setup patterns, as text. It is learned again from them after a restore.
+    if (p) { const { weights, ...rest } = p; data.kv.profile = { ...rest, takes: p.takes.map((t) => ({ ...t, q: toText(t.q) })) }; }
+    return JSON.stringify({ app: 'japa-companion', version: 1, exportedAt: new Date().toISOString(), data });
   }
 
   async exportJSON() {
@@ -369,7 +378,7 @@ export class Views {
       if (j.app !== 'japa-companion' || !j.data) throw new Error('This is not a Japa Companion backup.');
       if (!(await this.app.confirm('Restore this backup?', `Saved ${new Date(j.exportedAt).toLocaleString()}. Rounds in it will be added; your settings and voice will be replaced by the backup's.`, 'Restore'))) return;
       const prof = j.data.kv && j.data.kv.profile;
-      if (prof) for (const t of prof.templates) t.data = Float32Array.from(t.data);
+      if (prof && prof.takes) for (const t of prof.takes) t.q = fromText(t.q);
       await importAll(j.data);
       location.reload();
     } catch (e) {

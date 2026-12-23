@@ -20,7 +20,7 @@ own clear chanting. It informs; it never scolds.
   "closeness to baseline" score; each round shows how well it was sustained.
 - Records, neat charts, trends over days/weeks.
 - 100 % local: no server, no cloud speech, no audio stored. Works offline.
-- Lightweight: plain JS, no frameworks, no ML model download. Runs on old Android phones.
+- Lightweight: plain JS, no frameworks. The listener is 0.3 MB, its practice sounds 1 MB.
 - Web first (installable PWA); Android wrapper later.
 
 ## Non-goals / anti-goals
@@ -34,53 +34,52 @@ own clear chanting. It informs; it never scolds.
    Sanskrit words, stops on long sessions. Rejected (not local, not reliable).
 2. **On-device ASR model (Whisper/Vosk in WASM)** — 40–150 MB download, heavy CPU for
    2 hours of continuous audio, trained on conversational speech, not on slurred
-   elderly chanting. Rejected (not lightweight, not tuned to her voice).
-3. **Personal template matching (chosen)** — the person records a few mantras once;
-   the app learns *her* sound of the mantra and follows her chanting through a
-   repeating (cyclic) alignment of those recordings, counting each completed cycle.
-   Tiny CPU cost, nothing to download, works for any accent or speech
-   difficulty because it compares her with herself. The alignment cost doubles as
-   the "closeness to baseline" score.
+   elderly chanting. Rejected (not lightweight, not tuned to the person's voice).
+3. **Personal template matching** — the first version. The person's own recordings were
+   followed through the chanting (DTW). Near perfect while the voice stood well above the
+   room, but on the first real recording (a soft voice on a laptop microphone) it counted
+   11 of 32 and called 2 more Pañca-tattva. Replaced.
+4. **A tiny listener that knows only this mantra, tuned to each person on their own
+   device (chosen)** — it hears three words (hare, krishna, rama), "other speech" and
+   Pañca-tattva words, and a follower counts full 16-word cycles.
 
-## How it works
-- **Features** (AudioWorklet, 50 frames/s): pre-emphasis, 1024-pt FFT, 26 mel bands,
-  minimum-statistics noise floor + spectral subtraction, 12 cepstra + deltas.
-- **Voice activity**: SNR against the tracked noise floor with adaptive margin and
-  hangover. Silent frames are skipped, so pauses (even long mid-mantra pauses
-  typical of ataxic speech) never break the count.
-- **Voice profile** (calibration, ~1 min): 3 single mantras chanted slowly and clearly
-  (ended by a pause), then 3 mantras back-to-back at natural pace, then (optional)
-  one Pañca-tattva. Takes are checked against each other; the natural-pace run
-  auto-tunes the acceptance threshold so it counts exactly 3, and its mantras are
-  added as extra templates. Each template also gets a "loud parts only" copy, which
-  is what the microphone still hears in a noisy room. Extra takes can be added
-  later ("train more").
-- **Decoder**: cyclic template follower (one-pass DTW / token passing) over all
-  templates, with a filler ("not the mantra") state so talking, coughing and
-  half-mantras are not counted. Pañca-tattva templates are a second class: a
-  match is reported as Pañca-tattva, never as a count. Partial traceback commits a
-  mantra only when all surviving hypotheses agree, so the count never jumps
-  backwards. A pause after a completed mantra flushes it immediately. Guards
-  against false counts: a pace limit (a "mantra" much slower than her own is two
-  halves), a penalty on the loud-parts-only templates that grows with how quiet
-  the room is, and a syllable check (a counted mantra must have at least ~55 % of
-  her usual number of syllable peaks).
-- **Clarity** (the "closeness to baseline"): each counted mantra is aligned again,
-  off the audio thread, against her **clear** takes only (never the natural-pace or
-  loud-parts templates, which exist only to help counting). The alignment may skip
-  a stray word swallowed at the start. 100 = as close as her clear takes are to
-  each other; it falls toward 40 at the counting threshold. Per-line clarity comes
-  from the same alignment. Clarity never affects the count.
-- **Per mantra**: start/end time, duration, voiced time, clarity, voice level,
-  per-line clarity (the four lines of the mantra).
-- **Per round**: round time (breaks left out), elapsed time, chanting time, short
-  pauses, breaks, average clarity, sustain (last third vs first third), steadiness,
-  pace vs her usual pace.
-- **Round end**: overlay + vibration at once; a soft bell rings without muting the
-  microphone; "Round N complete" is spoken only at a pause of ≥ 1 s (within 45 s,
-  else skipped), so the phone never talks over a mantra. Measured: muting the
-  microphone for the bell (2.2 s) lost 27 of 160 mantras that overlapped a bell;
-  not muting lost 1, the same as with no bell at all.
+## How it works (`js/ear/`)
+- **Microphone**: opened before the audio context, with a fresh context for each session
+  (Bluetooth headsets change the sound settings when their microphone opens). The person
+  can choose a microphone, or let "Find the clearest" listen through each one for 6 s
+  while they chant. It compares how far the voice stands above the room, not loudness,
+  because a louder microphone makes the room louder too.
+- **Lost-sound repair** (`dsp.js`, Conceal): runs of exact zeros (0.5–300 ms) are sound
+  that never arrived; they are filled by repeating the last 10 ms.
+- **Sound check** (`js/soundcheck.js`): names one problem in plain words: breaking up, no
+  sound, too loud, or voice too close to the background.
+- **Volume** (`sound.js`): 40 mel bands, 100 frames/s, each divided by its own recent
+  level (PCEN), beside the same bands measured against their running average and spread.
+  A steady soft or loud voice looks the same.
+- **Listener** (`net.js`): 3 small convolutions + 2 recurrent layers, 299,304 weights,
+  trained with CTC. An output every 20 ms.
+- **Follower** (`follow.js`): keeps every plausible explanation of the words heard and
+  counts a mantra only when all of them agree, so the count never jumps backwards.
+- **Learning a voice** (`learn.js`, in workers, on the device): three copies practise on
+  the setup takes and are averaged; one alone varied a lot with luck. Between the
+  person's own chanting they also practise on what must *not* count: their words in random
+  order, other people's words and talk, and their empty room. The result is then tested on
+  2 minutes of room sound and 2 of talk it has never heard, and practises more if it
+  "counts" anything.
+- **What is kept**: 8-bit pictures of the setup takes (loudness per band over time), not
+  audio. When the shipped listener improves (`EAR` in `voice.js`), or after restoring a
+  backup, the voice is learned again from them without asking.
+- **"I may have missed N"**: enough time and enough of the mantra's words went by without
+  a count. It offers to add them; it never adds them by itself.
+- **Pañca-tattva**: never counted as a mantra in any test here. Recognising it as such is weak: found
+  for some voices only, and ordinary talk can be taken for it. So it only closes a round
+  when it follows within 8 s of a mantra and at most 8 are missing.
+- **Clarity**: how surely each of the 16 words was heard, relative to the person's own
+  clear takes, per mantra and per line. It never affects the count.
+- **Per round**: round time (breaks left out), elapsed time, chanting time, short pauses,
+  breaks, average clarity, sustain (last third vs first third), steadiness, pace.
+- **Round end**: overlay + vibration at once; a soft bell without muting the microphone;
+  "Round N complete" is spoken only at a pause of ≥ 1 s (within 45 s, else skipped).
 
 ## Screens
 Chant (big counter + 108-bead mala ring + current line of the mantra) · Today ·
@@ -89,34 +88,49 @@ light/dark, optional voice announcement and bell at each round, screen wake lock
 
 ## Storage
 IndexedDB: settings, voice profile(s), rounds (summary) + round details (per-mantra arrays).
-Export/import JSON (voice patterns included, so a restored phone counts at once),
+Export/import JSON (setup pictures included; a restored phone first learns the voice again from them),
 CSV export. No audio is ever saved.
 
-## Measured (synthetic voices, `tools/eval.mjs`)
-Four Indian-English/Hindi TTS voices; "ataxic" = word-by-word with uneven gaps,
-speed and loudness; "noisy" = SNR 9 dB plus mains hum; "distract" = talking and
-half-mantras between mantras.
+## Measured (23 Dec 2026)
+Three averaged learners, 800 steps of 2, as the app does it.
 
-| Scenario | Mantras | Missed | Extra |
-|---|---|---|---|
-| fluent (108 × 4 voices) | 432 | 0 | 0 |
-| ataxic | 160 | 0 | 0 |
-| noisy, SNR 15 | 160 | 0 | 0 |
-| noisy, SNR 9 + hum | 160 | 11 | 0 |
-| noisy + ataxic | 120 | 0 | 3 |
-| distract | 120 | 0 | 11 |
-| 16 rounds × 108 + Pañca-tattva + talk (2 voices) | 3,456 | 0 | 0 |
+**A real soft voice** (an adult on a MacBook microphone, voice only 4-7 dB above the room, 32
+mantras in 2 minutes; the same two minutes were used while choosing the recipe, so expect
+somewhat less on new chanting):
 
-Pañca-tattva: 16/16 recognised in the long run, never counted. Real-time factor
-in Node ≈ 250–700×. In the browser (AudioWorklet, real-time playback of
-`test/session.wav`): 12/12 mantras, Pañca-tattva recognised, talk not counted.
-**Not yet tested on a real elderly voice** — use Settings → Check a recording.
+| | Counted | Counted by mistake |
+|---|---|---|
+| template matching (old) | 11 | 2 heard as Pañca-tattva |
+| the listener without learning the voice | 7 | 0 |
+| after learning, in Node / in the browser | 27 / 29 | 0 |
+| "I may have missed" in the browser run | 3 more, making 32 | |
+
+Two learning runs that only differ by chance can end several mantras apart (23-29 across the
+recipes tried).
+
+**Trying to fool it with that voice** (Node): room 0, talk 0, Pañca-tattva 0. Of 25 real
+mantras among 7 halved ones 23 counted, among 7 removed ones 21, among 7 talked over 17.
+20 dB softer 27 of 32, 20 dB louder 27, loudness swinging by up to 12 dB either way 26. Not
+solved: the same chanting with its words shuffled still counts 17, played backwards 7.
+
+**Computer voices it was not trained on**, 24 mantras each:
+
+| Voice above the room | Counted | In their own talk |
+|---|---|---|
+| Lekha, 3 dB | 24 | 0 (4 false Pañca-tattva) |
+| Tara, loudness swinging | 24 | 0 |
+| Rishi, loudness swinging | 20 | 0 |
+| Aman, -2 dB | 24 | 0 |
+
+53 minutes of Lekha with talk and pauses: 720 of 720.
+
+**Cost** (M4 Pro): learning about 45 s in the background; counting under 1% of one core.
+Not measured on a phone. **Not tested yet:** an elderly or ataxic real voice, and more than
+one real person.
 
 ## Testing
-- `node tools/synth.mjs <dir>` makes the synthetic clips (macOS `say` + ffmpeg).
-- `node tools/eval.mjs <dir> --voices Lekha,Tara --scen fluent,ataxic,noisy,distract`
-  prints counts and clarity per voice/scenario. `--bell N [--bellMute S]` rings the
-  round bell inside N mantras; `--calibStyle fluent` calibrates on clear speech
-  and tests on another style; `--wav <dir>` writes a calibration and session WAV.
-- In the browser: `japa.listener.testFile = 'test/calib.wav'` before voice setup,
-  `'test/session.wav'` before Begin, to feed a file instead of the microphone.
+- `node tools/learn.mjs js/ear/listener.bin js/ear/others.bin <folder>`: the app's setup
+  and counting on a folder of recordings made with `tools/capture/server.py`.
+- `node tools/hear.mjs <learned voice> <wav>`: counts a recording.
+- Always run the fooling tests as well: talk, empty rooms, mantras cut in half or removed.
+  A learner without counter-examples scored 32 of 32 and also counted talk.
