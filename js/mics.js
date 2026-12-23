@@ -52,7 +52,8 @@ export class MicPicker {
       await L.start({ processing: this.app.settings.micProcessing, micId: id });
       L.setVoice(weights);
       L.setMode('capture');
-      await new Promise((r) => setTimeout(r, SECONDS * 1000));
+      await new Promise((r) => { this.wake = r; setTimeout(r, SECONDS * 1000); });
+      if (this.off) throw new Error('left');
       const avg = (k) => (q.length ? q.reduce((a, m) => a + m[k], 0) / q.length : 0);
       return { id: L.fellBack ? '' : L.info?.id || id, label: L.info?.label, words, db: clearness(hi, lo), lost: avg('lost'), silent: avg('gated') > 80 };
     } finally {
@@ -60,10 +61,22 @@ export class MicPicker {
       await L.stop();
     }
   }
-  async test() {
+  // Leaving the page, or anything else that needs the microphone, ends the test; wait until it is free.
+  leave() {
+    this.off = true;
+    this.wake?.();
+    this.app.listener.stop();
+    return this.done;
+  }
+  test() {
     if (this.busy) return;
-    if (this.app.state === 'listening') await this.app.pause();
     this.busy = true;
+    this.off = false;
+    this.app.testing = this;
+    return (this.done = this.run().finally(() => { this.busy = false; if (this.app.testing === this) this.app.testing = null; }));
+  }
+  async run() {
+    if (this.app.state === 'listening') await this.app.pause();
     const btn = this.box.querySelector('#mic-test');
     btn.disabled = true;
     this.box.querySelector('#mic-meter').hidden = false;
@@ -74,7 +87,7 @@ export class MicPicker {
       for (const m of mics) {
         if (m.id === first.id || !m.named) continue;
         this.say(`<b>Keep chanting.</b> Now listening through ${esc(m.label)}…`);
-        try { got.push(await this.listen(m.id)); } catch { /* it would not open: skip it */ }
+        try { got.push(await this.listen(m.id)); } catch { if (this.off) return; /* it would not open: skip it */ }
       }
       const best = got.slice().sort((a, b) => score(b) - score(a))[0];
       if (score(best) < 1 || !best.words) { await this.draw('I could not hear any chanting. Please check the microphone and try again.'); return; }
@@ -82,9 +95,7 @@ export class MicPicker {
       const line = (r) => `${r === best && got.length > 1 ? '<b>' : ''}${esc(r.label || 'This microphone')} ${verdict(r)}${r === best && got.length > 1 ? '</b> (I will use this one)' : ''}`;
       await this.draw(got.map(line).join('<br>'));
     } catch (e) {
-      await this.draw(esc(this.app.micErrorText(e)));
-    } finally {
-      this.busy = false;
+      await this.draw(this.off ? '' : esc(this.app.micErrorText(e)));
     }
   }
 }

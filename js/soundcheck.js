@@ -49,9 +49,9 @@ export function issueText(issue, bluetooth, where = 'chant') {
   const bt = 'Bluetooth earbuds often do this; the phone’s own microphone works better.';
   const again = { setup: 'then press “Start again”', result: 'then do the setup again', chant: 'then press Pause and Begin again', record: 'then record again' }[where];
   return {
-    breaking: `The sound from the microphone is breaking up, so words get lost. ${bluetooth ? bt : `Close other apps that use sound, ${again}.`}`,
+    breaking: `The sound is breaking up, so words get lost. ${bluetooth ? bt : `Close other apps that use sound, ${again}.`}`,
     silent: `The microphone is sending no sound. Check that it isn’t muted${bluetooth ? ' and that the earbuds are connected' : ''}.`,
     loud: 'The sound is too loud and gets distorted. Move the phone a little further away.',
-    unclear: 'Your voice is close to the background sound, so I can’t hear every word. Bring the phone a little closer, or find a quieter spot.',
+    unclear: 'Your voice is close to the background sound, so I can’t hear every word. Bring the phone closer, or find a quieter spot.',
   }[issue];
 }

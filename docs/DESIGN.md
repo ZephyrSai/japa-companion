@@ -69,8 +69,11 @@ own clear chanting. It informs; it never scolds.
 - **What is kept**: 8-bit pictures of the setup takes (loudness per band over time), not
   audio. When the shipped listener improves (`EAR` in `voice.js`), or after restoring a
   backup, the voice is learned again from them without asking.
-- **"I may have missed N"**: enough time and enough of the mantra's words went by without
-  a count. It offers to add them; it never adds them by itself.
+- **"I may have missed N"** (`maybeMissed`): there was time for N more from the start of one counted
+  mantra to the start of the next, at this person's pace, and at least 8 of a mantra's 16 words
+  were heard within the time of one mantra. It asks only about stretches that have ended (the next
+  mantra was counted, or listening stopped), never about the mantra being chanted, and once each.
+  Mantras added by hand meanwhile are taken off. It never adds them by itself.
 - **Pañca-tattva**: never counted as a mantra in any test here. Recognising it as such is weak: found
   for some voices only, and ordinary talk can be taken for it. So it only closes a round
   when it follows within 8 s of a mantra and at most 8 are missing.
@@ -78,7 +81,8 @@ own clear chanting. It informs; it never scolds.
   clear takes, per mantra and per line. It never affects the count.
 - **Per round**: round time (breaks left out), elapsed time, chanting time, short pauses,
   breaks, average clarity, sustain (last third vs first third), steadiness, pace.
-- **Round end**: overlay + vibration at once; a soft bell without muting the microphone;
+- **Round end**: a message + vibration at once, which never stands in the way of counting: touches go
+  through it to the mala. A soft bell, also when counting by tap, without muting the microphone;
   "Round N complete" is spoken only at a pause of ≥ 1 s (within 45 s, else skipped).
 
 ## Screens
@@ -87,6 +91,10 @@ Settings, off at first (`settings.soulful`). Off, there are two places, **Japa**
 stands between them and the first screen has a thought for the day. Switching never touches counts or voice. While chanting there is only the count, the current
 line of the mantra and one Pause button; notes come one at a time. Every page shows what most people
 need first and keeps the rest behind one button (All charts, More about this round, More settings).
+
+Notes come in this order: why nothing is being counted, mantras that may have been missed, mantras below
+the clarity goal, how well the microphone hears. An answer takes no second tap for 0.6 s, so a double tap
+never answers the next question. When counting by tap, a finger that slides by up to 60 px still counts.
 
 The picture is a mala: 108 wooden beads on a thread and a main bead with its tassel at the bottom.
 Counting goes clockwise from the main bead back to it, and a bead turns from plain wood to gold as its
@@ -111,7 +119,7 @@ dark is one choice for the whole app; on Auto the pages follow the device and th
 ## Clarity goal
 Off at first. Set to 50–95 % it is compared with each mantra's clarity (against the person's own
 baseline). Below it a mantra is **counted and marked** (a smaller, half-gold bead) or, by choice, **not
-counted**: it waits behind one line, "That one was 71%, below your 80%. Tap to count it anyway".
+counted**: it waits behind a question, "One was 71%, below your clarity goal. Count it / Leave it".
 Mantras whose clarity could not be measured always count. A round remembers its goal, how many
 reached it and how many were left out. Settings shows where the last 108 mantras fell, so the number
 is chosen from the person's own chanting and not guessed.
@@ -121,6 +129,32 @@ is chosen from the person's own chanting and not guessed.
 pictures (18 MB) and recordings (31 MB). With the switch off none of it is downloaded.
 Opening the course keeps all its text for offline use; pictures and recordings are kept as they are
 opened, or all at once from Settings. © ISKCON Bangalore, included with permission for ISKCON Bangalore.
+
+## The device's sound comes first
+The browser hands over sound on a thread that must answer within 1.3 to 2.7 ms, 375 to 750 times a second.
+Whoever is late there chops the sound of the whole device. Listening used to run on that thread and took up
+to 40 ms on a busy computer. Now `pass.js` only copies the sound (0.08 ms at worst, on the same busy
+computer) and passes it on 25 times a second to `listen-worker.js`, where all listening and counting is done.
+
+- **Not listening means holding nothing**: Pause, leaving the page and the end of a microphone test close the
+  audio context, stop the microphone and end the worker. The bell opens its own sound and closes it after 3 s.
+- **Never knocking for ever**: if the sound stays away, the microphone is opened again once; if it is gone
+  again within a minute the app stops and says so.
+- **Tests never use the real sound system.** Pages opened by a test get a stand-in for `AudioContext`; the
+  worklet itself is tested in an `OfflineAudioContext`. Many hidden pages with live audio can jam a Mac.
+
+## When something goes wrong
+- **The sound stops** (a phone call, another app): the engine reports ten times a second, so silence from
+  it for 4 s means nothing is being counted. The app says so, tries to go on, opens the microphone afresh
+  after about 8 s, and if that fails stops and says that it has stopped.
+- **The microphone test** belongs to its page: leaving it, or pressing Begin, ends the test and frees the
+  microphone first.
+- **The device cannot save**: the count stays on the screen, a second copy goes to `localStorage`, the
+  person is told, and everything is saved with the next count that works. A dropped database connection
+  is opened again.
+- **Midnight**: a round belongs to the day on which it is finished; the new day begins at round 1.
+- **Open twice**: a copy that is not listening follows the one that counts (`BroadcastChannel`).
+- **A mistake at the end of a round**: "take one off" within five minutes opens that round again.
 
 ## Storage
 IndexedDB: settings, voice profile(s), rounds (summary) + round details (per-mantra arrays).
@@ -145,6 +179,12 @@ Two learning runs that only differ by chance can end several mantras apart. In t
 recording has given 29, 26, 25 and 22 of 32 (with 3, 5, 4 and 8 more offered as "may have missed"),
 and 26 with the version of 23 Dec run beside it: the setup recordings are cut slightly differently
 each time. Taking that spread out is the next thing to work on.
+
+**Answering "Add" every time it asks** (the app itself, one learned voice, fed faster than real time):
+this recording ends at 32 of 32, the same 20 dB softer at 31, with swinging loudness at 28; 25 of 25 with
+7 mantras removed and with 7 talked over. Nothing is offered in talk. For the computer voices below, 24 of
+24 stays 24 in all but one of twelve recordings (25). Before, the offer included mantras still being
+chanted, and most answers added none.
 
 **Trying to fool it with that voice** (Node): room 0, talk 0, Pañca-tattva 0. Of 25 real
 mantras among 7 halved ones 23 counted, among 7 removed ones 21, among 7 talked over 17.
@@ -177,6 +217,8 @@ Not measured on a phone. **Not tested yet:** an elderly or ataxic real voice, an
 one real person.
 
 ## Testing
+- Every fault found in the check of 23 Dec 2026 (lost taps, missed-mantra offers, midnight, interruptions,
+  saving, setup) has been reproduced first and then run again on the corrected version.
 - `node tools/learn.mjs js/ear/listener.bin js/ear/others.bin <folder>`: the app's setup
   and counting on a folder of recordings made with `tools/capture/server.py`.
 - `node tools/hear.mjs <learned voice> <wav>`: counts a recording.

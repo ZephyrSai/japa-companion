@@ -78,7 +78,7 @@ export class Follower {
     for (let i = 1; i < OUT; i++) if (p[i] > p[k]) k = i;
     if (k && k !== this.last) {
       if (k === 5) { this.pt.push(now); while (this.pt.length && now - this.pt[0] > 12) this.pt.shift(); }
-      else if (k < 4) { this.heard.push(now); if (this.heard.length > 400) this.heard.shift(); }
+      else if (k < 4) { this.heard.push(now); if (this.heard.length > 1200) this.heard.shift(); }
     }
     this.last = k;
   }
@@ -139,8 +139,8 @@ export class Follower {
     for (let t = 0; t < T; t++) { let m = -Infinity; for (let k = 0; k < OUT; k++) if (at(t, k) > m) m = at(t, k); free += m; }
     return { words: score, doubt: (free - total) / 16 };
   }
-  // Mantra words heard between two moments (to notice mantras that were chanted but not counted).
-  wordsIn(a, b) { return this.heard.reduce((n, t) => n + (t >= a && t <= b ? 1 : 0), 0); }
+  // When mantra words were heard between two moments (to notice mantras that were chanted but not counted).
+  heardIn(a, b) { return this.heard.filter((t) => t >= a && t <= b); }
 }
 
 // Best alignment of known words with the sound; returns each word's best probability (and moment).

@@ -43,7 +43,7 @@ class Course {
       this.media = ix.media.map(([type, name, sec, w, h, doc], i) => ({ i, type, name, sec, w, h, doc }));
       this.docs = ix.docs.map(([kind, lang, id, no, title, tag, beads, group, words, n], i) => ({ i, kind, lang, id, no, title, tag, beads, group, words, n, key: `${kind}.${lang}.${id}${kind === 4 ? '.' + i : ''}` }));
       this.byKey = new Map(this.docs.map((d) => [d.key, d]));
-      this.way = [0, 1, 2].map((l) => { const m = new Map(); for (const d of this.docs) if (d.kind === KIND.MODULE && d.lang === l) for (const b of d.beads) (m.get(b) || m.set(b, []).get(b)).push(d); return [...m].sort((a, b) => a[0] - b[0]).map(([bead, docs]) => ({ bead, docs })); });
+      this.way = [0, 1, 2].map((l) => { const m = new Map(); for (const d of this.docs) if (d.kind === KIND.MODULE && d.lang === l && d.n) for (const b of d.beads) (m.get(b) || m.set(b, []).get(b)).push(d); return [...m].sort((a, b) => a[0] - b[0]).map(([bead, docs]) => ({ bead, docs })); });
       return this;
     })().catch((e) => { this.loading = null; throw e; }));
   }
@@ -65,13 +65,13 @@ class Course {
     return d.kind === KIND.MODULE ? `Module ${d.no}` : d.kind === KIND.CARD ? `Mala ${d.tag} · ${d.title}` : d.kind === KIND.WEEK ? (d.tag ? '16-week practice' : 'Practice') : d.kind === KIND.QA ? (d.no ? `Question ${d.no}` : 'Question and answer') : d.kind === KIND.DECK ? 'Slides' : d.kind === KIND.QUOTES ? 'Quotes' : 'Notice';
   }
   // the next thing to read after this one
-  after(d, by = 1) { const same = this.docs.filter((x) => x.kind === d.kind && x.lang === d.lang), at = same.indexOf(d) + by; return same[at] || null; }
+  after(d, by = 1) { const same = this.docs.filter((x) => x.kind === d.kind && x.lang === d.lang && x.n), at = same.indexOf(d) + by; return same[at] || null; }
 
   // ---------- search ----------
   // Titles first, then words in the text. Gives results as they come, so a slow phone shows something at once.
   async *search(q, kinds, lang) {
     const words = fold(q).split(/\s+/).filter((w) => w.length > 1); if (!words.length) return;
-    const ok = (d) => (!kinds || kinds.includes(d.kind)) && d.kind !== KIND.DECK && (lang == null || d.lang === lang), hit = (t) => words.every((w) => t.includes(w)), seen = new Set();
+    const ok = (d) => d.n && (!kinds || kinds.includes(d.kind)) && d.kind !== KIND.DECK && (lang == null || d.lang === lang), hit = (t) => words.every((w) => t.includes(w)), seen = new Set();
     const num = /^\d+[a-z]?$/i.test(q.trim()) ? q.trim().toLowerCase() : null;
     for (const d of this.docs) if (ok(d) && ((num && d.no.toLowerCase() === num) || hit(fold(d.title)))) { seen.add(d.i); yield { d, p: -1, snip: '', score: 2 }; }
     this.folded ||= {};

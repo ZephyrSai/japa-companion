@@ -16,10 +16,19 @@ function open() {
       const ev = db.createObjectStore('events', { keyPath: 'id', autoIncrement: true });
       ev.createIndex('date', 'date');
     };
-    r.onsuccess = () => resolve(r.result);
+    r.onsuccess = () => {
+      const db = r.result;
+      db.onclose = db.onversionchange = () => drop(db);
+      resolve(db);
+    };
     r.onerror = () => reject(r.error);
   });
   return dbp;
+}
+// Phones can drop the connection while the app is in the background; the next use opens a new one.
+function drop(db) {
+  dbp = null;
+  try { db?.close(); } catch {}
 }
 
 function req(r) {
@@ -30,7 +39,19 @@ function req(r) {
 }
 
 async function tx(store, mode, fn) {
-  const db = await open();
+  try { return await once(store, mode, fn); } catch { return once(store, mode, fn); } // with a fresh connection
+}
+async function once(store, mode, fn) {
+  let db;
+  try {
+    db = await open();
+    return await run(db, store, mode, fn);
+  } catch (e) {
+    drop(db);
+    throw e;
+  }
+}
+async function run(db, store, mode, fn) {
   const t = db.transaction(store, mode);
   const out = fn(t.objectStore(store));
   const res = out instanceof IDBRequest ? await req(out) : out;
@@ -69,21 +90,23 @@ export const events = {
 };
 
 export async function exportAll() {
-  const db = await open();
   const dump = {};
   for (const name of ['rounds', 'details', 'events']) dump[name] = await tx(name, 'readonly', (s) => s.getAll());
   const keys = await tx('kv', 'readonly', (s) => s.getAllKeys());
   dump.kv = {};
   for (const k of keys) dump.kv[k] = await kv.get(k);
-  db; // keep reference
   return dump;
 }
 
-export async function importAll(dump) {
-  for (const name of ['rounds', 'details', 'events']) {
+// A backup is added to what is here. A round in progress on this device (keepCurrent) stays as it is.
+export async function importAll(dump, keepCurrent = false) {
+  for (const name of ['rounds', 'details']) {
     for (const row of dump[name] || []) await tx(name, 'readwrite', (s) => s.put(row));
   }
-  for (const [k, v] of Object.entries(dump.kv || {})) await kv.set(k, v);
+  // events are numbered separately on each device: go by their time
+  const have = new Set((await events.all()).map((e) => e.t));
+  for (const { id, ...e } of dump.events || []) if (!have.has(e.t)) await events.add(e);
+  for (const [k, v] of Object.entries(dump.kv || {})) if (!(keepCurrent && k === 'current')) await kv.set(k, v);
 }
 
 export async function wipe() {

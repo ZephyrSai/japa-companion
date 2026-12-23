@@ -5,7 +5,8 @@ export async function listMics() {
   return all.map((d, i) => ({ id: d.deviceId, label: d.label || `Microphone ${i + 1}`, named: !!d.label, bluetooth: isBluetooth(d.label) }));
 }
 
-// Microphone (or a test file) -> AudioWorklet engine. Messages from the engine are re-emitted.
+// Microphone (or a test file) -> AudioWorklet (copies the sound) -> Worker (listens and counts).
+// Messages from the engine are re-emitted.
 import { isBluetooth } from './soundcheck.js';
 
 export class Listener {
@@ -13,6 +14,7 @@ export class Listener {
     this.handlers = {};
     this.offset = null; // epoch ms - engine seconds*1000
     this.testFile = null;
+    this.turn = 0; // goes up with every stop, so that a start still under way knows it was called off
   }
   on(type, fn) {
     (this.handlers[type] ||= []).push(fn);
@@ -28,13 +30,14 @@ export class Listener {
   // A fresh audio context for each listening session, made after the microphone is open. Bluetooth
   // headsets switch into call mode when their microphone opens, which changes the sound settings;
   // a context made before that (or kept from an earlier session) can play the sound back chopped or
-  // too fast. Any earlier context is closed.
+  // too fast. When listening ends the context is closed, not kept: a page that is not listening holds
+  // nothing of the device's sound.
   async _makeContext() {
     await this._closeContext();
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC || !window.AudioWorkletNode) throw new Error('no-audio');
     this.ctx = new AC({ latencyHint: 'playback' });
-    await this.ctx.audioWorklet.addModule(new URL('./ear/worklet.js', import.meta.url));
+    await this.ctx.audioWorklet.addModule(new URL('./ear/pass.js', import.meta.url));
     this.node = new AudioWorkletNode(this.ctx, 'japa-processor', {
       numberOfInputs: 1,
       numberOfOutputs: 1,
@@ -43,14 +46,20 @@ export class Listener {
       channelCountMode: 'explicit',
       channelInterpretation: 'speakers',
     });
+    this.worker = new Worker(new URL('./ear/listen-worker.js', import.meta.url), { type: 'module' });
+    const { port1, port2 } = new MessageChannel();
+    this.worker.postMessage({ type: 'open', sampleRate: this.ctx.sampleRate, from: port2 }, [port2]);
+    this.node.port.postMessage({ to: port1 }, [port1]);
     const sink = this.ctx.createGain();
     sink.gain.value = 0;
     this.node.connect(sink).connect(this.ctx.destination);
     this.offset = null;
     this.clockMarks = [];
-    this.node.port.onmessage = (e) => {
+    this.worker.onerror = (e) => console.warn('listener:', e.message);
+    this.worker.onmessage = (e) => {
       const m = e.data;
       if (m.type === 'level') {
+        this.levelAt = performance.now();
         this.offset = Date.now() - m.t * 1000;
         this._clock(m.t);
       }
@@ -59,11 +68,11 @@ export class Listener {
   }
 
   async _closeContext() {
-    if (!this.ctx) return;
-    try { this.node?.disconnect(); } catch {}
-    try { await this.ctx.close(); } catch {}
-    this.ctx = null;
-    this.node = null;
+    const { ctx, node, worker } = this;
+    this.ctx = this.node = this.worker = null;
+    worker?.terminate();
+    try { node?.port.postMessage('end'); node?.disconnect(); } catch {}
+    try { await ctx?.close(); } catch {}
   }
 
   // Does the audio keep up with the clock? If sound is being dropped before it reaches us, the
@@ -84,7 +93,7 @@ export class Listener {
   }
 
   send(m) {
-    this.node?.port.postMessage(m);
+    this.worker?.postMessage(m);
   }
   setVoice(weights, sensitivity = 'normal') {
     this.send({ type: 'weights', weights, sensitivity });
@@ -99,12 +108,20 @@ export class Listener {
     return new Promise((resolve) => {
       const off = this.on('finished', () => { off(); resolve(); });
       this.send({ type: 'finish' });
+      this.node.port.postMessage('end'); // the last piece of sound, then stop
       setTimeout(() => { off(); resolve(); }, 1500);
     });
   }
 
-  async start({ processing = false, micId = '' } = {}) {
+  // One start at a time: a new one waits until the one before has opened or given up.
+  start(options = {}) {
+    const turn = this.turn;
+    return (this.starting = (this.starting || Promise.resolve()).catch(() => {}).then(() => this._start(options, turn)));
+  }
+  async _start({ processing = false, micId = '' }, turn) {
     if (this.src) return;
+    const still = () => { if (turn !== this.turn) throw new Error('cancelled'); };
+    still();
     if (this.testFile) {
       await this._makeContext();
       this.info = { label: 'test file', bluetooth: false };
@@ -122,18 +139,36 @@ export class Listener {
     }
     const track = this.stream.getAudioTracks()[0];
     try {
+      still();
       await this._makeContext();
+      still();
       this.src = this.ctx.createMediaStreamSource(this.stream);
       this.src.connect(this.node);
       await this.ctx.resume();
+      still();
       if (this.ctx.state !== 'running') throw new Error('audio-suspended');
     } catch (e) {
-      await this.stop();
+      await this._release();
       throw e;
     }
     track.onended = () => this.emit({ type: 'mic-lost' });
+    this._watch();
     const st = track.getSettings ? track.getSettings() : {};
     this.info = { id: st.deviceId || '', label: track.label || '', bluetooth: isBluetooth(track.label), trackRate: st.sampleRate || null, ctxRate: this.ctx.sampleRate };
+  }
+
+  // A phone call or another app can stop the sound without a word from the browser. While the microphone
+  // is on, the engine reports ten times a second: when that stops, try to go on, and say so.
+  _watch() {
+    let gone = 0;
+    this.levelAt = performance.now();
+    clearInterval(this.watch);
+    this.watch = setInterval(() => {
+      if (performance.now() - this.levelAt < 2500) { if (gone > 1) this.emit({ type: 'sound-back' }); gone = 0; return; }
+      gone++;
+      if (gone < 10 || gone % 10 === 0) this.ctx?.resume().catch(() => {}); // a long call: ask less often
+      if (gone > 1) this.emit({ type: 'sound-gone', sec: gone });
+    }, 1000);
   }
 
   async _startFile(file) {
@@ -147,7 +182,12 @@ export class Listener {
     src.start();
   }
 
-  async stop() {
+  stop() {
+    this.turn++;
+    return this._release();
+  }
+  async _release() {
+    clearInterval(this.watch);
     if (this.src) {
       try { this.src.disconnect(); } catch {}
       if (this.src.stop) try { this.src.stop(); } catch {}
@@ -157,7 +197,7 @@ export class Listener {
       this.stream.getTracks().forEach((t) => t.stop());
       this.stream = null;
     }
-    if (this.ctx && this.ctx.state === 'running') await this.ctx.suspend();
+    await this._closeContext();
   }
 
   get listening() {

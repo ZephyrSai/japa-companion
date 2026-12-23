@@ -13,6 +13,7 @@ class Spring {
 }
 
 const N = 108;
+const SLIP = 60; // px, about a centimetre
 export class Stage {
   constructor() {
     this.canvas = $('#leaf');
@@ -200,12 +201,13 @@ export class Stage {
   }
 
   // ---------- the finger on the mala ----------
+  // While counting, a touch that slides by up to SLIP still counts: not every hand is steady.
   touch() {
     const st = $('#stage'); let on = null;
     const near = (x, y) => { const p = this.points(), n = this.mode === 'read' ? this.total : this.beads; let best = 0, d = 1e9; for (let i = 0; i < n; i++) { const q = Math.hypot(p.cx + p.out[i * 2] - x, p.cy + p.out[i * 2 + 1] - y); if (q < d) { d = q; best = i; } } return [best, d]; };
     st.addEventListener('pointerdown', (e) => { if (e.target.closest('button,a,input,select,.ui')) return; const [i, d] = near(e.clientX, e.clientY); on = { x: e.clientX, y: e.clientY, t: performance.now(), ring: this.mode === 'read' && d < 34, moved: false, id: e.pointerId }; if (on.ring) { st.setPointerCapture(e.pointerId); this.pick(i, false); } });
     st.addEventListener('pointermove', (e) => { if (!on || e.pointerId !== on.id) return; if (Math.hypot(e.clientX - on.x, e.clientY - on.y) > 10) on.moved = true; if (on.ring) this.pick(near(e.clientX, e.clientY)[0], false); });
-    const end = (e) => { if (!on || e.pointerId !== on.id) return; const g = on, dx = e.clientX - g.x, dy = e.clientY - g.y, quick = performance.now() - g.t < 700; on = null; if (g.ring) { this.pick(this.sel, true); return; } if (e.type === 'pointercancel') return; if (!g.moved) this.ontap?.(e); else if (quick && Math.max(Math.abs(dx), Math.abs(dy)) > 44) this.onswipe?.(Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 'left' : 'right') : dy < 0 ? 'up' : 'down'); };
+    const end = (e) => { if (!on || e.pointerId !== on.id) return; const g = on, dx = e.clientX - g.x, dy = e.clientY - g.y, quick = performance.now() - g.t < 700; on = null; if (g.ring) { this.pick(this.sel, true); return; } if (e.type === 'pointercancel') return; if (Math.hypot(dx, dy) <= (this.mode === 'japa' ? SLIP : 10) && (this.mode === 'japa' || !g.moved)) this.ontap?.(e); else if (quick && Math.max(Math.abs(dx), Math.abs(dy)) > 44) this.onswipe?.(Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 'left' : 'right') : dy < 0 ? 'up' : 'down'); };
     st.addEventListener('pointerup', end); st.addEventListener('pointercancel', end);
   }
   pick(i, settled) { i = Math.max(0, Math.min(this.total - 1, i)); const n = i !== this.sel; this.sel = i; this.lens.set(i, still()); this.wake(); if (n || settled) this.onpick?.(i, settled); }

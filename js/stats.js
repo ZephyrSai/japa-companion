@@ -24,7 +24,8 @@ export const withSkipped = (round) => (round.below?.length ? [...round.mantras, 
 export const roundMs = (r) => r.activeMs ?? r.wallMs;
 
 // mantra: { s, e (epoch ms), c (clarity|null), v (voiced ms), l (level dB), L: [4 line clarities], m (1 = added by hand) }
-export function summarize(round, profile, goal = 0) {
+// A round belongs to the day on which it is finished.
+export function summarize(round, profile, goal = 0, now = Date.now()) {
   const ms = round.mantras;
   const auto = ms.filter((m) => !m.m);
   const start = ms.length ? ms[0].s : round.startedAt;
@@ -43,16 +44,17 @@ export function summarize(round, profile, goal = 0) {
   const durs = auto.map((m) => (m.e - m.s) / 1000);
   const avgSec = mean(durs);
   const refDur = profile ? profile.naturalDur || profile.clearDur : null;
+  const complete = ms.length >= round.beads || round.closedBy === 'pt';
   return {
     id: round.id,
-    date: localDate(start),
+    date: localDate(complete ? now : end),
     startedAt: start,
     endedAt: end,
     beads: round.beads,
     count: ms.length,
     manual: ms.length - auto.length,
     removed: round.removed || 0,
-    complete: ms.length >= round.beads,
+    complete,
     wallMs: Math.max(0, end - start),
     activeMs: activeMs(all),
     chantMs,
@@ -97,6 +99,7 @@ export function unpackDetails(d) {
 }
 
 export function dayAggregate(roundsOfDay, goal) {
+  const began = roundsOfDay.filter((r) => localDate(r.startedAt) === r.date); // not the one begun the evening before
   const done = roundsOfDay.filter((r) => r.complete);
   const mantras = roundsOfDay.reduce((s, r) => s + r.count, 0);
   const w = roundsOfDay.filter((r) => r.clarity != null);
@@ -110,7 +113,7 @@ export function dayAggregate(roundsOfDay, goal) {
     clarity: wsum ? Math.round(w.reduce((s, r) => s + r.clarity * r.count, 0) / wsum) : null,
     sustain: mean(roundsOfDay.map((r) => r.sustain).filter((v) => v != null)),
     goalMet: done.length >= goal,
-    firstStart: roundsOfDay.length ? Math.min(...roundsOfDay.map((r) => r.startedAt)) : null,
+    firstStart: began.length ? Math.min(...began.map((r) => r.startedAt)) : null,
   };
 }
 

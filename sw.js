@@ -1,17 +1,18 @@
-// Offline: the app itself is refreshed whenever there is a network; the course never changes under one
-// name, so it comes from the device first. Bump APP with each release, COURSE when the course is repacked.
-const APP = 'japa-v8', COURSE = 'japa-course-1'; // COURSE is also used in js/views.js
+// Offline: everything comes from the device first. A new version of the app is fetched whole in the
+// background. Bump APP with each release, COURSE when the course is repacked. A page left open keeps its old
+// code and may still ask for a file later: when a worker or sound file changes its messages, give it a new name.
+const APP = 'japa-v9', COURSE = 'japa-course-1'; // COURSE is also used in js/views.js
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/stage.js', 'js/leaf.js', 'js/layers.js', 'js/course.js', 'js/read.js', 'js/practice.js',
   'js/audio.js', 'js/store.js', 'js/stats.js', 'js/texts.js', 'js/charts.js', 'js/views.js', 'js/setup.js', 'js/mics.js', 'js/soundcheck.js',
-  'js/ear/dsp.js', 'js/ear/net.js', 'js/ear/sound.js', 'js/ear/follow.js', 'js/ear/engine.js', 'js/ear/worklet.js', 'js/ear/take.js', 'js/ear/learn.js', 'js/ear/learn-worker.js', 'js/ear/voice.js',
+  'js/ear/dsp.js', 'js/ear/net.js', 'js/ear/sound.js', 'js/ear/follow.js', 'js/ear/engine.js', 'js/ear/pass.js', 'js/ear/listen-worker.js', 'js/ear/worklet.js', 'js/ear/take.js', 'js/ear/learn.js', 'js/ear/learn-worker.js', 'js/ear/voice.js',
   'js/ear/listener.bin', 'js/ear/others.bin',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/prabhupada.webp',
 ];
 const TEXT = ['course/index.json', 'course/day.json'];
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(APP).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(APP).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', (e) => {
   e.waitUntil((async () => {
@@ -50,12 +51,10 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
   if (url.pathname.includes('/course/')) { e.respondWith(fromCourse(e, url)); return; }
-  // network first (so updates arrive); the cached copy if offline or the network is slow
-  const net = fetch(e.request).then((r) => {
-    if (r.ok && !url.pathname.includes('/test/')) { const copy = r.clone(); caches.open(APP).then((c) => c.put(e.request, copy)); }
-    return r;
-  });
-  const cached = caches.match(e.request, { ignoreSearch: true });
-  const slow = new Promise((res) => setTimeout(res, 3500)).then(() => cached.then((c) => c || net));
-  e.respondWith(Promise.race([net, slow]).catch(() => cached.then((c) => c || caches.match('index.html'))));
+  // the kept files of this version, all from the same day; a new version is fetched whole in the background
+  // and used from the next opening, so old and new files are never mixed
+  e.respondWith((async () => {
+    const kept = await (await caches.open(APP)).match(e.request, { ignoreSearch: true });
+    return kept || fetch(e.request);
+  })());
 });

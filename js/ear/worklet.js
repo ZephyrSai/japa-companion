@@ -1,5 +1,5 @@
-// AudioWorklet: all listening and counting runs here, off the UI thread, so counting keeps going
-// even if the page is busy or briefly in the background.
+// Only for a page that is still open from before December 2026: it loads this file when “Begin” is pressed.
+// The app itself uses pass.js and listen-worker.js.
 import { Engine } from './engine.js';
 
 class JapaProcessor extends AudioWorkletProcessor {

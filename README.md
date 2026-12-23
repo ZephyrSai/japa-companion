@@ -38,8 +38,8 @@ copy must also be served over HTTPS.)
 3. At 108 the phone rings a soft bell, vibrates, and says "Round N complete" at
    your next pause.
 
-If it hears chanting it could not count, it says so ("I may have missed about 2 mantras.
-Tap to add them") instead of guessing. If it often misses mantras: Settings → Your voice →
+If it hears chanting it could not count, it asks ("I may have missed about 2 mantras.")
+once that stretch is over: **Add 2** or **No**. If it often misses mantras: Settings → Your voice →
 **Add more samples**, chanted the way you usually chant, or set **How carefully I count** (More settings) to Gentle. If it counts when you were not
 chanting, set it to Strict. Pause, and **−** and **+** fix the count by hand.
 
@@ -50,10 +50,12 @@ plain) and **light or dark**.
 - **Clarity** (0–100): how surely each word was heard, compared with your own clear
   takes. 100 = as clear as your baseline.
 - **Clarity goal** (Settings, off at first): a number from 50% to 95% each mantra should reach.
-  Below it a mantra is counted and marked, or, if you choose so, not counted until you tap to
-  allow it. Without a goal, clarity never changes the count.
+  Below it a mantra is counted and marked, or, if you choose so, not counted until you
+  allow it (**Count it** or **Leave it**). Without a goal, clarity never changes the count.
 - **Held to the end**: clarity in the last third of a round compared with the first third.
 - **Round time**: first mantra to last, leaving out breaks longer than 15 s.
+- **The day**: a round belongs to the day on which it is finished. A round begun before
+  midnight goes on after it.
 
 ## Files
 - `index.html`, `css/`, `js/` – the app (plain JavaScript, no build step).

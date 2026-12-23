@@ -53,6 +53,10 @@ class App {
     this.lastVoiceAt = 0;
     this.wl = null;
     this.place = 'cover';
+    this.missed = 0; // mantras that may have gone by uncounted, in stretches that have ended
+    this.open = null; // what was heard in the stretch going on now: judged when it has ended
+    this.byHand = 0; // added by hand since the last counted mantra
+    this.unsaved = []; // finished rounds the device has not taken yet
   }
 
   async init() {
@@ -66,7 +70,8 @@ class App {
       this.relearn = true;
     }
     this.cur = (await kv.get('current')) || null;
-    if (!this.cur || this.cur.beads !== this.settings.beads) this.cur = this.newRound(this.cur?.ptBefore);
+    await this.rescue();
+    if (!this.cur || (this.cur.beads !== this.settings.beads && !this.cur.mantras.length)) this.cur = this.newRound(this.cur?.ptBefore);
     root.dataset.motion = this.settings.motion === 'still' ? 'still' : 'full';
     root.dataset.size = this.settings.textSize;
     this.stage = new Stage();
@@ -84,20 +89,27 @@ class App {
     if (this.profile && (this.profile.ear !== EAR || !this.profile.weights)) this.refreshVoice();
     this.listener.on('mantras', (m) => this.onRecords(m.recs));
     this.listener.on('level', (m) => this.onLevel(m));
-    this.listener.on('quality', (q) => { if (this.state === 'listening') this.showSound(this.sound.push(q)); });
+    this.listener.on('quality', (q) => { if (this.state === 'listening' && !this.trouble) this.showSound(this.sound.push(q)); });
     this.listener.on('clock', (m) => this.sound.setClock(m.ratio));
-    this.listener.on('mic-lost', () => { this.pause(); this.toast('The microphone was taken by another app. Press “Go on” to continue.'); });
+    this.listener.on('mic-lost', () => { if (this.state === 'listening') this.halt('The microphone was taken away, perhaps by another app.'); });
+    this.listener.on('sound-gone', (m) => this.soundGone(m.sec));
+    this.listener.on('sound-back', () => { if (this.state === 'listening') this.showTrouble(''); });
+    // closing or leaving the page lets go of the microphone and the sound at once
+    addEventListener('pagehide', () => { if (this.state === 'listening') { this.over(); this.state = 'idle'; this.lockScreen(false); this.render(); } this.listener.stop(); });
     this.listener.on('file-ended', () => this.state === 'listening' && setTimeout(() => this.pause(), 1500));
     setInterval(() => this.tick(), 1000);
     setInterval(() => { if (this.settings.sky === 'auto' && !document.hidden) this.light(); }, 300000);
     if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
     if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+    this.others();
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState !== 'visible') return;
+      this.tick();
       if (this.state === 'listening') this.lockScreen(true);
       if (this.settings.sky === 'auto') this.light();
     });
     window.japa = this; // for testing from the console
+    if (this.rescued) this.saveCur().then(() => this.refreshToday()).then(() => this.render());
   }
 
   // ---------- opening ----------
@@ -119,7 +131,7 @@ class App {
     this.place = 'japa';
     root.dataset.place = 'japa';
     this.stage.rounds16(this.petalCount());
-    this.stage.show('japa', { beads: this.settings.beads, count: this.cur.mantras.length });
+    this.stage.show('japa', { beads: this.cur.beads, count: this.cur.mantras.length });
     this.stage.reglass(700);
     this.render();
   }
@@ -154,13 +166,14 @@ class App {
   }
   arrive(place, arg) {
     const paged = !['japa', 'read'].includes(place);
+    this.testing?.leave(); // a microphone test belongs to the page it was started on
     this.place = place;
     root.dataset.place = paged ? 'page' : place;
     root.classList.toggle('paged', paged);
     document.querySelectorAll('#bar [data-tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === ({ round: 'journey', practice: 'read', find: 'read' }[place] || place))));
     document.querySelectorAll('.page').forEach((p) => (p.hidden = p.id !== 'scr-' + place));
     this.stage.cover(paged ? 1 : 0);
-    if (place === 'japa') { this.stage.rounds16(this.petalCount(), true); this.stage.show('japa', { beads: this.settings.beads, count: this.cur.mantras.length }); this.render(); }
+    if (place === 'japa') { this.stage.rounds16(this.petalCount(), true); this.stage.show('japa', { beads: this.cur.beads, count: this.cur.mantras.length }); this.render(); }
     if (['read', 'practice', 'find'].includes(place) && !this.keeping) { this.keeping = true; navigator.serviceWorker?.controller?.postMessage('keep-text'); } // the course is kept for offline once someone uses it
     if (place === 'read') this.reading.show();
     if (place === 'practice') this.practice.show();
@@ -223,11 +236,68 @@ class App {
   newRound(ptBefore = false) {
     return { id: 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), beads: this.settings.beads, mantras: [], below: [], ptBefore: !!ptBefore, removed: 0 };
   }
-  async saveCur() { await kv.set('current', this.cur); }
+  // Saves the round in progress, and first any finished round that is still waiting. If the device refuses,
+  // everything stays here, a second copy goes where there may still be room, and the person is told.
+  async saveCur() {
+    try {
+      while (this.unsaved.length) {
+        const u = this.unsaved[0];
+        await roundsDB.put(u.round);
+        await detailsDB.put(u.detail);
+        this.unsaved = this.unsaved.filter((x) => x !== u);
+      }
+      await kv.set('current', this.cur);
+      if (this.unsafe) { this.unsafe = false; localStorage.removeItem('japa-rescue'); this.showSound(this.issue); }
+      this.channel?.postMessage('saved');
+    } catch (e) {
+      console.warn('not saved:', e);
+      this.unsafe = true;
+      try { localStorage.setItem('japa-rescue', JSON.stringify({ cur: this.cur, unsaved: this.unsaved })); } catch {}
+      this.showSound(this.issue);
+    }
+  }
+  // the second copy from last time, if the device had refused
+  async rescue() {
+    let r = null;
+    try { r = JSON.parse(localStorage.getItem('japa-rescue')); } catch {}
+    if (!r?.cur) return;
+    this.cur = r.cur;
+    this.unsaved = r.unsaved || [];
+    this.unsafe = true;
+    this.rescued = true;
+  }
+  // The app can be open twice (installed, and in a browser tab): a copy that isn't listening follows the other.
+  others() {
+    if (!('BroadcastChannel' in window)) return;
+    this.channel = new BroadcastChannel('japa');
+    this.channel.onmessage = () => { if (this.state === 'idle' && !this.unsafe) this.catching = this.catchUp().finally(() => (this.catching = null)); };
+  }
+  async catchUp() {
+    const cur = await kv.get('current').catch(() => null);
+    if (!cur || this.state !== 'idle') return;
+    if (cur.id !== this.cur.id) this.last = null;
+    this.cur = cur;
+    await this.refreshToday();
+    this.render();
+  }
   async refreshToday() {
     const d = localDate();
-    this.todayRounds = (await roundsDB.between(d, d)).sort((a, b) => a.startedAt - b.startedAt);
+    let list;
+    try { list = await roundsDB.between(d, d); } catch { list = this.todayRounds.filter((r) => r.date === d); }
+    for (const u of this.unsaved) if (u.round.date === d && !list.some((r) => r.id === u.round.id)) list.push(u.round);
+    this.today = d;
+    this.todayRounds = list.sort((a, b) => a.startedAt - b.startedAt);
   }
+  // Left open over midnight: the new day begins at round 1. The mantras of the round in progress stay.
+  async newDay() {
+    if (this.state === 'idle') this.missed = 0;
+    this.last = null;
+    await this.refreshToday();
+    this.showMissed();
+    this.render();
+    this.views.invalidate();
+  }
+  roundName() { const n = this.roundNumber, goal = this.settings.goalRounds; return n > goal ? `Round ${n}` : `Round ${n} of ${goal}`; }
   get roundNumber() { return this.todayRounds.filter((r) => r.complete).length + 1; }
 
   mantraFromRecord(rec) {
@@ -243,10 +313,12 @@ class App {
   }
 
   async onRecords(recs) {
+    // what went by before each of these is over now: it can be offered, less what was added by hand meanwhile
+    this.open = null;
+    for (const r of recs) if (r.gap) this.ended(maybeMissed(r.gap, this.pace()));
     for (const r of recs) {
       if (r.cls === 'pt') await this.onPanchaTattva(r);
       else {
-        this.missed = (this.missed || 0) + (r.gap ? maybeMissed(r.gap, this.pace()) : 0);
         const m = this.mantraFromRecord(r), goal = this.settings.clarityGoal;
         // The person's own goal. A mantra that could not be scored is never held back.
         if (goal && m.c != null && m.c < goal && this.settings.belowGoal === 'skip') {
@@ -258,7 +330,11 @@ class App {
         } else await this.addMantra(m);
       }
     }
-    this.showMissed(0);
+    this.showMissed();
+  }
+  ended(n) {
+    this.missed += Math.max(0, n - this.byHand);
+    this.byHand = 0;
   }
 
   // seconds per mantra: how it has been going, or the setup's usual pace
@@ -266,38 +342,59 @@ class App {
     const all = withSkipped(this.cur), t = all.slice(-24).map((m, i, a) => (i ? (m.s - a[i - 1].s) / 1000 : 0)).filter((d) => d > 1.2 && d < 30).sort((a, b) => a - b), set = this.profile?.naturalDur || this.profile?.clearDur || 5;
     return t.length >= 8 ? Math.min(t[t.length >> 1], set * 1.6) : set;
   }
-  // An honest hint instead of a wrong number: chanting was heard that did not become a count.
-  showMissed(open) {
-    const n = (this.missed || 0) + (open >= 2 ? open : 0), b = $('#missed'), was = b.hidden;
-    b.hidden = !n || this.state !== 'listening';
-    if (!b.hidden) b.textContent = `I may have missed ${n === 1 ? 'one mantra' : `about ${n} mantras`}. Tap to add ${n === 1 ? 'it' : 'them'}`;
-    if (was !== b.hidden) this.notes();
+  // An honest hint instead of a wrong number: chanting was heard that did not become a count. Only what is
+  // over is offered, never the mantras still being chanted, and each of them once.
+  showMissed() {
+    const n = this.missed;
+    this.question('#missed', n > 0, n === 1 ? 'I may have missed one mantra.' : `I may have missed about ${n} mantras.`, n === 1 ? 'Add it' : `Add ${n}`);
   }
-  // One note at a time, the most useful first.
+  question(id, on, text, yes) {
+    const b = $(id), was = b.hidden + b.firstElementChild.textContent;
+    b.hidden = !on;
+    if (on) { b.firstElementChild.textContent = text; b.querySelector('.yes').textContent = yes; }
+    if (was !== b.hidden + b.firstElementChild.textContent) this.notes();
+  }
+  // An answer. The second tap of a double tap is not meant for the next question, nor for the mala.
+  answer(act) {
+    if (performance.now() < (this.deaf || 0)) return;
+    this.deaf = performance.now() + 600;
+    act();
+  }
+  // One note at a time: first why nothing is being counted, then what can be put right, then how well it hears.
   notes() {
-    const list = ['#below', '#missed', '#sound-note'].map($), short = window.innerHeight < 700, open = list.filter((e) => !e.hidden);
+    const first = this.trouble || this.unsafe || this.issue === 'silent';
+    const list = (first ? ['#sound-note', '#missed', '#below'] : ['#missed', '#below', '#sound-note']).map($), short = window.innerHeight < 700, open = list.filter((e) => !e.hidden);
     list.forEach((e) => e.classList.toggle('wait', open.indexOf(e) > 0));
     $('.notes').classList.toggle('none', !open.length);
     $('#japa').classList.toggle('crowded', short && !!open.length);
+    $('#japa').classList.toggle('told', short && open[0]?.id === 'sound-note');
     const now = open.map((e) => e.id + e.textContent).join() + short;
     if (now !== this.noted) { this.noted = now; this.stage.reglass(100); }
   }
   async addMissed() {
-    const n = this.missed || 0;
+    const n = this.missed;
     this.missed = 0;
-    this.showMissed(0);
-    for (let i = 0; i < n; i++) await this.plusOne();
+    this.showMissed();
+    for (let i = 0; i < n; i++) await this.one();
+  }
+  leaveMissed() {
+    this.missed = 0;
+    this.showMissed();
   }
   // Mantras under the person's own clarity goal, kept aside until they say.
   showBelow() {
-    const l = this.cur.below || [], b = $('#below'), was = b.hidden, last = l[l.length - 1], goal = this.settings.clarityGoal;
-    b.hidden = !l.length;
-    if (last) b.textContent = l.length === 1 ? `That one was ${last.c}%, below your ${goal}%. Tap to count it anyway` : `${l.length} were below your ${goal}% (the last was ${last.c}%). Tap to count them anyway`;
-    if (was !== b.hidden) this.notes();
+    const l = (this.cur.below || []).slice(this.cur.left || 0), n = l.length;
+    this.question('#below', n > 0, n === 1 ? `One was ${l[0].c}%, below your clarity goal.` : `${n} were below your clarity goal.`, n === 1 ? 'Count it' : 'Count them');
+    if (n) $('#below .leave').textContent = n === 1 ? 'Leave it' : 'Leave them';
+  }
+  async leaveBelow() {
+    this.cur.left = (this.cur.below || []).length; // they stay in the round's record as left out
+    this.showBelow();
+    await this.saveCur();
   }
   async countBelow() {
-    const l = this.cur.below || [];
-    this.cur.below = [];
+    const l = (this.cur.below || []).slice(this.cur.left || 0);
+    this.cur.below = (this.cur.below || []).slice(0, this.cur.left || 0);
     this.showBelow();
     let round = this.cur.id, from = 0;
     for (const m of l) {
@@ -318,7 +415,7 @@ class App {
 
   async onPanchaTattva(rec) {
     const t = this.listener.toEpoch(rec.start);
-    await eventsDB.add({ type: 'pt', t, date: localDate(t), dur: Math.round((rec.end - rec.start) * 1000) });
+    await eventsDB.add({ type: 'pt', t, date: localDate(t), dur: Math.round((rec.end - rec.start) * 1000) }).catch(() => {});
     this.renderMantraText('pt');
     clearTimeout(this.ptTimer);
     this.ptTimer = setTimeout(() => this.renderMantraText('mm'), 6000);
@@ -342,47 +439,53 @@ class App {
     const done = this.cur;
     if (!done.mantras.length) return;
     done.closedBy = by;
-    const sum = summarize(done, this.profile, this.settings.clarityGoal);
-    await roundsDB.put(sum);
-    await detailsDB.put(packDetails(done));
-    await this.refreshToday();
+    // the new round first, so that a mantra counted while this one is being saved goes into it
     this.cur = this.newRound();
-    this.missed = 0;
-    this.showMissed(0);
+    this.last = by === 'count' ? done : null; // can still be opened again by taking one off
+    const sum = summarize(done, this.profile, this.settings.clarityGoal), d = localDate();
+    this.unsaved.push({ round: sum, detail: packDetails(done) });
+    if (this.today !== d) { this.today = d; this.todayRounds = []; }
+    if (sum.date === d) this.todayRounds.push(sum);
     this.showBelow();
-    await this.saveCur();
     if (sum.complete && this.place === 'japa') {
       this.hold = done.mantras.length; // the full count stays until the beads have turned back
       this.stage.gather(this.petalCount(), () => { this.hold = null; this.render(); });
     }
     this.render();
     if (sum.complete) this.celebrate(sum);
-    else this.toast(`Round saved with ${sum.count} mantras`);
+    await this.saveCur();
+    if (!sum.complete && !this.unsafe) this.toast(`Round saved with ${sum.count} mantras`);
     this.views.invalidate();
   }
 
   celebrate(sum) {
-    const n = this.todayRounds.filter((r) => r.complete).length, goal = this.settings.goalRounds, panel = $('#overlay-panel'), reached = sum.goal ? `${sum.reached} of ${sum.scored} reached ${sum.goal}%` : '';
-    panel.innerHTML = `
-      <h2>Round ${n} complete</h2>
-      <p class="muted">${fmtDur(roundMs(sum), true)}${sum.clarity != null ? `, clarity ${sum.clarity}%` : ''}</p>
-      ${reached ? `<p class="muted">${reached}</p>` : ''}
-      <p style="margin-top:10px">${n >= goal ? `All ${goal} rounds done today. Hari bol!` : `${goal - n} more to reach ${goal} today.`}</p>
-      <div class="btn-row"><button class="btn main" id="ov-ok">Continue</button></div>`;
-    const lotus = this.stage.leaf.lotusStill(this.petalCount(), 170);
-    if (lotus) panel.prepend(lotus);
-    const wait = still() ? 0 : 1500;
-    clearTimeout(this.ovTimer); clearTimeout(this.ovOpen);
-    const close = () => $('#overlay').classList.remove('show');
-    this.ovOpen = setTimeout(() => $('#overlay').classList.add('show'), wait);
-    $('#ov-ok').onclick = close;
-    this.ovTimer = setTimeout(close, wait + 7000);
+    const n = this.todayRounds.filter((r) => r.complete).length, goal = this.settings.goalRounds, panel = $('#overlay-panel'), reached = sum.goal && sum.scored ? `${sum.reached} of ${sum.scored} reached ${sum.goal}%` : '';
+    const left = n >= goal ? `All ${goal} rounds done today. Hari bol!` : `${goal - n} more to reach ${goal} today.`;
     if (this.settings.vibrate && navigator.vibrate) navigator.vibrate([180, 120, 180]);
     if (this.settings.bell) this.bell();
     if (this.settings.announce && 'speechSynthesis' in window) {
       const mins = Math.round(roundMs(sum) / 60000);
       this.sayAtPause(`Round ${n} complete. ${mins} minute${mins === 1 ? '' : 's'}.`);
     }
+    if (this.asking) { this.toast(`Round ${n} complete. ${left}`, 5000); return; } // a menu is open: leave it be
+    panel.innerHTML = `
+      <h2>Round ${n} complete</h2>
+      <p class="muted">${fmtDur(roundMs(sum), true)}${sum.clarity != null ? `, clarity ${sum.clarity}%` : ''}</p>
+      ${reached ? `<p class="muted">${reached}</p>` : ''}
+      <p style="margin-top:10px">${left}</p>
+      <div class="btn-row"><button class="btn main" id="ov-ok">Continue</button></div>`;
+    const lotus = this.stage.leaf.lotusStill(this.petalCount(), 170);
+    if (lotus) panel.prepend(lotus);
+    const wait = still() ? 0 : 1500;
+    clearTimeout(this.ovTimer); clearTimeout(this.ovOpen);
+    // It never stands in the way of counting: touches go through to the mala, all but the button.
+    this.ovOpen = setTimeout(() => $('#overlay').classList.add('show', 'done'), wait);
+    $('#ov-ok').onclick = () => this.closeDone();
+    this.ovTimer = setTimeout(() => this.closeDone(), wait + 7000);
+  }
+  closeDone() {
+    clearTimeout(this.ovTimer); clearTimeout(this.ovOpen);
+    if (!this.asking) $('#overlay').classList.remove('show', 'done');
   }
 
   // Speak only when the chanter pauses, so the voice never talks over a mantra (which would then be
@@ -405,8 +508,14 @@ class App {
   }
 
   bell() {
-    const ctx = this.listener.ctx;
-    if (!ctx || ctx.state !== 'running') return;
+    let ctx = this.listener.ctx;
+    if (!ctx || ctx.state !== 'running') { // not listening: a sound of its own, closed again when it has rung
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      const own = (ctx = new AC());
+      own.resume().catch(() => {});
+      setTimeout(() => own.close().catch(() => {}), 3000);
+    }
     const t = ctx.currentTime + 0.05;
     for (const [f, g] of [[528, 0.22], [1056, 0.08], [1584, 0.04]]) {
       const o = ctx.createOscillator(), v = ctx.createGain();
@@ -422,11 +531,30 @@ class App {
 
   // ---------- manual adjustments ----------
   async plusOne() {
+    // tapped for while listening: one that is already offered, or one that would be offered later
+    if (this.missed) { this.missed--; this.showMissed(); } else if (this.state === 'listening') this.byHand++;
+    await this.one();
+  }
+  async one() {
+    if (this.catching) await this.catching;
     const now = Date.now();
     await this.addMantra({ s: now, e: now, c: null, m: 1, L: [] });
   }
   async minusOne() {
-    if (!this.cur.mantras.length) return;
+    if (!this.cur.mantras.length) {
+      // the round has only just ended: open it again
+      const last = this.last;
+      if (!last || Date.now() - this.lastMantraAt > 300000) return;
+      this.last = null;
+      this.closeDone();
+      delete last.closedBy;
+      this.cur = last;
+      this.unsaved = this.unsaved.filter((u) => u.round.id !== last.id);
+      this.todayRounds = this.todayRounds.filter((r) => r.id !== last.id);
+      await roundsDB.del(last.id).catch(() => {});
+      await detailsDB.del(last.id).catch(() => {});
+      this.views.invalidate();
+    }
     this.cur.mantras.pop();
     this.cur.removed = (this.cur.removed || 0) + 1;
     await this.saveCur();
@@ -435,9 +563,9 @@ class App {
   // tapping the round's name: what can be done with it
   roundMenu() {
     const n = this.cur.mantras.length, done = this.todayRounds.filter((r) => r.complete).length, goal = this.settings.goalRounds;
-    this.sheet(`Round ${this.roundNumber} of ${goal}`, `${done} done today${n ? `, ${n} of ${this.cur.beads} in this one` : ''}.`, [
+    this.sheet(this.roundName(), `${done} done today${n ? `, ${n} of ${this.cur.beads} in this one` : ''}.`, [
       n ? ['End this round here', 'Saved as an unfinished round', () => this.completeRound('manual')] : null,
-      n ? ['Start this round again', 'Back to zero, nothing saved', async () => { if (await this.confirm(`Clear these ${n}?`, 'They will not be saved.', 'Clear', true)) { this.cur = this.newRound(this.cur.ptBefore); this.missed = 0; await this.saveCur(); this.showBelow(); this.render(); } }] : null,
+      n ? ['Start this round again', 'Back to zero, nothing saved', async () => { if (await this.confirm(`Clear these ${n}?`, 'They will not be saved.', 'Clear', true)) { this.cur = this.newRound(this.cur.ptBefore); this.leaveMissed(); await this.saveCur(); this.showBelow(); this.render(); } }] : null,
       ['See today’s rounds', done ? 'Time and clarity of each' : 'Nothing finished yet', () => this.go('journey')],
     ]);
   }
@@ -450,40 +578,91 @@ class App {
     this.state = 'starting';
     this.practice.quiet(); // nothing may play while the microphone counts
     this.reading.hush();
+    this.trouble = '';
+    this.showSound(null);
     this.render();
     try {
-      await this.listener.start(this.micOptions());
+      await this.testing?.leave();
+      await this.openMic();
       if (this.listener.fellBack) this.toast('The microphone you chose is not connected, so I am using the usual one.', 5000);
-      this.listener.setVoice(this.profile.weights, this.settings.sensitivity);
-      this.listener.setMode('count');
-      this.sound.reset();
       this.state = 'listening';
       this.lastVoiceAt = Date.now();
       this.lockScreen(true);
     } catch (e) {
       this.state = 'idle';
-      this.toast(this.micErrorText(e), 6000);
+      if (e.message !== 'cancelled') this.toast(this.micErrorText(e), 6000);
     }
     this.render();
+  }
+  async openMic() {
+    await this.listener.start(this.micOptions());
+    this.listener.setVoice(this.profile.weights, this.settings.sensitivity);
+    this.listener.setMode('count');
+    this.sound.reset();
+    this.open = null;
+    this.byHand = 0;
   }
 
   async pause() {
     if (this.state !== 'listening') return;
     this.state = 'stopping';
     await this.listener.finish();
+    this.over();
     this.listener.setMode('idle');
     await this.listener.stop();
     this.state = 'idle';
+    this.trouble = '';
     this.showSound(null);
-    this.showMissed(0);
     this.stage.forming(0);
     this.lockScreen(false);
     this.render();
   }
+  // Listening has ended, and with it the stretch that was going on.
+  over() {
+    if (this.open) this.ended(maybeMissed(this.open, this.pace()));
+    this.open = null;
+    this.showMissed();
+  }
+  // Listening ended by itself. The reason stays on the screen until the person goes on.
+  async halt(why) {
+    await this.pause();
+    this.showTrouble(`${why} I have stopped counting. Press “${$('#btn-start-label').textContent}”.`);
+  }
+  showTrouble(text) {
+    this.trouble = text;
+    this.showSound(this.issue);
+  }
+  // Nothing has come from the microphone for some seconds: a phone call, or another app. Say so at once,
+  // then open the microphone afresh, and if that fails stop honestly.
+  async soundGone(sec) {
+    if (this.state !== 'listening' || this.reopening) return;
+    if (sec >= 2 && !this.trouble) this.showTrouble('The sound has stopped, so nothing is being counted. I am trying to listen again…');
+    if (sec < 6 || document.hidden) return;
+    this.reopening = true;
+    this.over();
+    const again = Date.now() - (this.reopened || 0) < 60000; // once a minute at most: never keep knocking
+    this.reopened = Date.now();
+    try {
+      await this.listener.stop();
+      if (again) throw new Error('gone again');
+      await this.openMic();
+      this.showTrouble('');
+    } catch {
+      if (this.state === 'listening') { // not when the person pressed Pause meanwhile
+        this.state = 'idle';
+        await this.listener.stop();
+        this.lockScreen(false);
+        this.render();
+        this.showTrouble(`The sound was interrupted. I have stopped counting. Press “${$('#btn-start-label').textContent}”.`);
+      }
+    }
+    this.reopening = false;
+  }
 
   // A plain note under the count when the microphone can't hear well (see soundcheck.js).
   showSound(issue) {
-    const text = issue ? issueText(issue, this.listener.info?.bluetooth) : '';
+    this.issue = issue;
+    const text = this.trouble || (this.unsafe ? 'This device could not save your count. Please keep the app open and free some space.' : issue ? issueText(issue, this.listener.info?.bluetooth) : '');
     for (const id of ['#sound-note', '#calm-sound']) {
       const el = $(id);
       if (!el || el.textContent === text) continue;
@@ -522,7 +701,7 @@ class App {
       const lv = Math.max(0, Math.min(1, m.snr / 30));
       if (Math.abs(lv - (this.lv ?? -1)) > 0.08) { this.lv = lv; btn.style.setProperty('--lv', lv.toFixed(2)); }
     }
-    if (m.open && this.state === 'listening') this.showMissed(maybeMissed(m.open, this.pace()));
+    if (m.open && this.state === 'listening') this.open = m.open;
     const p = m.progress;
     if (p && this.textKind !== 'pt' && this.state === 'listening') {
       const mm = p.inMantra && p.cls !== 'pt', on = mm ? p.line : -1;
@@ -532,12 +711,12 @@ class App {
   }
 
   tick() {
+    if (this.today && this.today !== localDate()) this.newDay();
     if (this.pendingSay) this._maybeSay();
     const t = activeMs(withSkipped(this.cur), this.state === 'listening' ? Date.now() : null), text = fmtDur(t);
     if ($('#chip-round-time').textContent !== text) $('#chip-round-time').textContent = text;
     if (this.state === 'listening' && this.settings.autoStopMin && Date.now() - this.lastVoiceAt > this.settings.autoStopMin * 60000) {
-      this.pause();
-      this.toast(`No chanting heard for ${this.settings.autoStopMin} minutes, so I stopped listening.`, 6000);
+      this.halt(`I heard no chanting for ${this.settings.autoStopMin} minutes.`);
     }
   }
 
@@ -553,9 +732,8 @@ class App {
     $('#count').textContent = n;
     $('#count-of').textContent = `of ${this.cur.beads}`;
     $('#calm-count').textContent = n;
-    const rn = this.roundNumber;
-    $('#round-line').textContent = `Round ${rn} of ${s.goalRounds}`;
-    $('#calm-round').textContent = `Round ${rn}`;
+    $('#round-line').textContent = this.roundName();
+    $('#calm-round').textContent = `Round ${this.roundNumber}`;
     // the beads
     const goal = s.clarityGoal, st = this.stage;
     if (!st.gathering && st.rounds !== this.petalCount()) st.rounds16((st.rounds = this.petalCount()));
@@ -590,9 +768,10 @@ class App {
   dialog(fillPanel) {
     return new Promise((resolve) => {
       const panel = $('#overlay-panel'), ov = $('#overlay');
-      clearTimeout(this.ovTimer); clearTimeout(this.ovOpen);
+      this.closeDone();
+      this.asking = true;
       let out;
-      layers.push(() => { ov.classList.remove('show'); ov.onclick = null; resolve(out); });
+      layers.push(() => { this.asking = false; ov.classList.remove('show'); ov.onclick = null; resolve(out); });
       const done = (v) => { out = v; layers.pop(); };
       ov.onclick = (e) => { if (e.target === ov) done(); };
       fillPanel(panel, done);
@@ -627,10 +806,12 @@ class App {
   async saveSettings(patch) {
     const before = this.settings;
     this.settings = { ...this.settings, ...patch };
-    await kv.set('settings', this.settings);
+    await kv.set('settings', this.settings).catch(() => this.toast('This device could not save that choice.'));
     if (patch.beads && patch.beads !== before.beads) {
-      if (!this.cur.mantras.length) this.cur = this.newRound(this.cur.ptBefore);
-      else this.cur.beads = patch.beads;
+      const n = this.cur.mantras.length;
+      if (!n) this.cur = this.newRound(this.cur.ptBefore);
+      else if (n < patch.beads) this.cur.beads = patch.beads;
+      else this.toast(`This round keeps its ${this.cur.beads} mantras. The next one will have ${patch.beads}.`, 5000);
       await this.saveCur();
       this.stage.path = null;
     }
@@ -657,8 +838,10 @@ class App {
     $('#cover').onclick = (e) => this.enter(!e.target.closest('#cover-window'));
     $('#btn-start').onclick = () => (this.state === 'listening' ? this.pause() : this.start());
     $('#btn-plus').onclick = () => this.plusOne();
-    $('#missed').onclick = () => this.addMissed();
-    $('#below').onclick = () => this.countBelow();
+    for (const [q, yes, no] of [['#missed', () => this.addMissed(), () => this.leaveMissed()], ['#below', () => this.countBelow(), () => this.leaveBelow()]]) {
+      $(q + ' .yes').onclick = () => this.answer(yes);
+      $(q + ' .leave').onclick = () => this.answer(no);
+    }
     $('#btn-minus').onclick = () => this.minusOne();
     $('#round-line').onclick = () => this.roundMenu();
     $('#btn-setup-start').onclick = () => this.setup.open('full');
@@ -669,7 +852,11 @@ class App {
     $('#pages').addEventListener('click', (e) => { if (e.target.closest('[data-back]')) layers.pop(); });
     $('#soul').onclick = () => this.soulful(!this.settings.soulful);
     document.querySelectorAll('#bar [data-tab]').forEach((b) => (b.onclick = () => this.go(b.dataset.tab)));
-    this.stage.ontap = () => { if (this.place === 'japa' && this.settings.countMode === 'tap') this.plusOne(); };
+    this.stage.ontap = () => {
+      if (this.place !== 'japa' || performance.now() < (this.deaf || 0)) return;
+      this.closeDone();
+      if (this.settings.countMode === 'tap') this.one();
+    };
     this.stage.onpick = (i, settled) => this.reading.pick(i, settled);
     this.stage.onswipe = (d) => { if (this.place === 'read') this.reading.swipe(d); };
     document.addEventListener('keydown', (e) => {

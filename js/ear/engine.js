@@ -49,6 +49,8 @@ export class Engine {
     this.follow = new Follower(this.sens);
     this.t0 = this.n * FRAME_SEC;
     this.lastEnd = this.t0; // end of the last thing counted
+    this.lastStart = null; // when the last counted mantra began
+    this.told = -1;
   }
   finish() {
     if (this.mode === 'count' && this.net) this._count(this.follow.finish());
@@ -71,7 +73,13 @@ export class Engine {
     if (this.mode === 'capture') { if (lp[1] > ODDS || lp[2] > ODDS || lp[3] > ODDS || lp[5] > ODDS) this.word = true; return; }
     this._count(this.follow.push(lp));
     const pt = this.follow.panca();
-    if (pt) { pt.start += this.t0; pt.end += this.t0; this.lastEnd = Math.max(this.lastEnd, pt.end); this.emit({ type: 'mantras', recs: [pt] }); }
+    if (pt) { pt.gap = this._since(pt.start); pt.start += this.t0; pt.end += this.t0; this.lastEnd = Math.max(this.lastEnd, pt.end); this.lastStart = null; this.emit({ type: 'mantras', recs: [pt] }); }
+  }
+  // What went by uncounted since the last count, up to a moment: how long, how long since that mantra
+  // began, and the moments at which words of the mantra were heard.
+  _since(end) {
+    const a = this.lastEnd - this.t0;
+    return { sec: end - a, span: this.lastStart == null ? null : end + this.t0 - this.lastStart, words: this.follow.heardIn(a, end) };
   }
   _voiced(a, b) {
     let n = 0, e = 0;
@@ -82,12 +90,12 @@ export class Engine {
     if (!recs) return;
     for (const r of recs) {
       Object.assign(r, this.follow.judge(r));
-      const heard = this.follow.wordsIn(this.lastEnd - this.t0, r.start - this.t0);
+      r.gap = this._since(r.start);
       r.start += this.t0; r.end += this.t0;
       const v = this._voiced(r.start, r.end);
       r.voicedFrames = Math.round(v.sec / FRAME_SEC); r.level = v.level;
-      r.gap = { sec: r.start - this.lastEnd, heard }; // what went by uncounted just before this mantra
       this.lastEnd = r.end;
+      this.lastStart = r.start;
     }
     this.emit({ type: 'mantras', recs });
   }
@@ -123,8 +131,8 @@ export class Engine {
       const msg = { type: 'level', t: fr.t, e: L.e, lo: L.lo, snr: L.snr, voiced: L.voiced > 0 };
       if (this.mode === 'count' && this.net) {
         msg.progress = this.follow.progress();
-        const now = this.n * FRAME_SEC;
-        msg.open = { sec: now - this.lastEnd, heard: this.follow.wordsIn(this.lastEnd - this.t0, now - this.t0) }; // since the last count
+        const word = this.follow.heard[this.follow.heard.length - 1] ?? 0;
+        if (word !== this.told) { this.told = word; msg.open = this._since(word); } // up to the last word heard
       }
       this.emit(msg);
       this._resetLevel();

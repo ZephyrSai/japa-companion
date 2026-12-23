@@ -54,7 +54,10 @@ export class Views {
     for (const [k, v] of Object.entries(byDate)) days[k] = dayAggregate(v, goal);
     const inRange = dates.map((x) => days[x] || null), active = inRange.filter((a) => a && (a.rounds || a.mantras)), st = streak(days, goal), hist = (await kv.get('profileHistory')) || [];
     const roundMins = all.filter((r) => r.complete && dates.includes(r.date)).map((r) => roundMs(r) / 60000), cl = active.filter((a) => a.clarity != null), mean = (a) => a.reduce((x, v) => x + v, 0) / a.length;
+    // someone on their third day is measured over three days, not over the whole month
+    const began = dates.findIndex((x) => x >= Object.keys(byDate).sort()[0]), span = N - Math.max(0, began);
     const g = rs.filter((r) => r.goal && r.scored), scored = g.reduce((n, r) => n + r.scored, 0), reached = g.reduce((n, r) => n + r.reached, 0);
+    let nth = 0; // only whole rounds are numbered, as on the main screen
     el.innerHTML = `${heads('Journey')}
       <div class="group pad today"><span id="jr-lotus"></span><div>
         <strong>${agg.rounds}<small>of ${goal} rounds</small></strong>
@@ -65,13 +68,13 @@ export class Views {
         ${kpi('Clarity', agg.clarity != null ? agg.clarity + '%' : '—', agg.clarity != null ? `${clarityWord(agg.clarity)}, beside your own clear chanting` : '')}
         ${kpi('Held to the end', agg.sustain != null ? Math.round(agg.sustain) + '%' : '—', 'end of a round beside its start')}
         ${scored ? kpi(`Reached ${g[g.length - 1].goal}%`, Math.round((100 * reached) / scored) + '%', `${reached} of ${scored} mantras`) : kpi('Started', agg.firstStart ? timeOf(agg.firstStart) : '—', 'first round today')}</div></div>
-      <h2>Today’s rounds</h2><div class="group">${rs.map((r, i) => this.roundRow(r, i + 1)).join('')}</div>` : ''}
+      <h2>Today’s rounds</h2><div class="group">${rs.map((r) => this.roundRow(r, r.complete ? ++nth : '')).join('')}</div>` : ''}
       ${all.length ? `<h2>Rounds each day</h2>
       <div class="seg wide" id="tr-range" role="group" aria-label="Time range">${[[7, 'Week'], [30, 'Month'], [90, '3 months'], [365, 'Year']].map(([v, l]) => `<button aria-pressed="${v === N}" data-v="${v}">${l}</button>`).join('')}</div>
       <div class="group pad"><div id="ch-tr-rounds"></div></div>
       ${this.more('journey', 'All charts', `<div class="group pad"><div class="facts">
         ${kpi('Days in a row', st, `with ${goal} rounds or more`)}
-        ${kpi('Rounds a day', (active.length ? active.reduce((x, a) => x + a.rounds, 0) / N : 0).toFixed(1), `average, last ${N} days`)}
+        ${kpi('Rounds a day', (active.reduce((x, a) => x + a.rounds, 0) / span).toFixed(1), span < N ? 'average since you began' : `average, last ${N} days`)}
         ${kpi('Time for a round', roundMins.length ? fmtDur(mean(roundMins) * 60000, true) : '—', 'average')}
         ${kpi('Clarity', cl.length ? Math.round(mean(cl.map((a) => a.clarity))) + '%' : '—', 'average')}
         ${kpi('Mantras', fmtNum(all.reduce((x, r) => x + r.count, 0)), 'since you began')}
@@ -183,7 +186,7 @@ export class Views {
     const sel = (key, opts) => `<select data-key="${key}">${opts.map(([v, l]) => `<option value="${v}" ${String(s[key]) === String(v) ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
     const sw = (key) => `<label class="switch"><input type="checkbox" data-key="${key}" ${s[key] ? 'checked' : ''}><span></span></label>`;
     const seg = (key, opts) => `<div class="seg" data-seg="${key}">${opts.map(([v, l]) => `<button data-v="${v}" aria-pressed="${s[key] === v}">${l}</button>`).join('')}</div>`;
-    const row = (label, ctl, sub = '', stack = false) => `<div class="set-row${stack ? ' stack' : ''}"><div class="lbl">${label}${sub ? `<small>${sub}</small>` : ''}</div>${ctl}</div>`;
+    const row = (label, ctl, sub = '', stack = false) => `<div class="set-row${stack ? ' stack' : ''}"><div class="lbl">${label}${sub ? `<small>${sub}</small>` : ''}</div>${ctl.replace(/<(select|input)(?![^>]*aria-label)/, `<$1 aria-label="${esc(label.replace(/<[^>]*>/g, ''))}"`)}</div>`;
     const samples = p ? p.takes.reduce((n, t) => n + (t.mantras || 0), 0) : 0;
     el.innerHTML = `<div class="head"><button class="icon" id="st-back" aria-label="Back">${icon('back')}</button><h1>Settings</h1>${GURU}</div>
       <div class="group">
@@ -242,7 +245,7 @@ export class Views {
     el.querySelector('input[data-key=name]').onchange = (e) => app.saveSettings({ name: e.target.value.trim() });
     el.querySelectorAll('[data-seg]').forEach((g) => g.querySelectorAll('button').forEach((b) => (b.onclick = () => save({ [g.dataset.seg]: b.dataset.v }))));
     el.querySelectorAll('[data-step]').forEach((b) => (b.onclick = () => {
-      const v = Math.max(1, Math.min(64, s.goalRounds + +b.dataset.step));
+      const v = Math.max(1, Math.min(64, app.settings.goalRounds + +b.dataset.step));
       app.saveSettings({ goalRounds: v });
       $('#goal-out').textContent = v;
     }));
@@ -261,6 +264,7 @@ export class Views {
       if (!(await app.confirm('Are you sure?', 'Last chance — consider saving a backup first.', 'Yes, delete', true))) return;
       if (app.state === 'listening') await app.pause();
       await wipe();
+      localStorage.removeItem('japa-rescue');
       location.reload();
     };
   }
@@ -349,7 +353,8 @@ export class Views {
         ${mm.length ? `Average ${avg(mm.map((r) => r.end - r.start)).toFixed(1)} s for a mantra, clarity ${Math.round(avg(cl))}%${app.settings.clarityGoal ? `, ${cl.filter((c) => c >= app.settings.clarityGoal).length} of ${cl.length} reached ${app.settings.clarityGoal}%` : ''}.` : 'If there is chanting in it, try “Add more samples”, or let me count more gently (Listening, above).'}`;
       this.lastCheck = { mm: mm.length, pt: pt.length, recs };
     } catch (e) {
-      out.textContent = 'Could not read that file: ' + (e.message || e);
+      console.warn('recording:', e);
+      out.textContent = 'I could not read that file as a sound recording. Please choose an audio file, such as one from your phone’s recorder.';
     }
   }
 
@@ -383,16 +388,20 @@ export class Views {
   }
 
   async importJSON(file) {
+    let j = null;
+    try { j = JSON.parse(await file.text()); } catch {}
+    if (j?.app !== 'japa-companion' || !j.data) { this.app.toast('That file is not a Japa Companion backup.', 5000); return; }
+    const mine = this.app.cur.mantras.length;
     try {
-      const j = JSON.parse(await file.text());
-      if (j.app !== 'japa-companion' || !j.data) throw new Error('This is not a Japa Companion backup.');
-      if (!(await this.app.confirm('Restore this backup?', `Saved ${new Date(j.exportedAt).toLocaleString()}. Rounds in it will be added; your settings and voice will be replaced by the backup's.`, 'Restore'))) return;
+      if (!(await this.app.confirm('Restore this backup?', `Saved ${new Date(j.exportedAt).toLocaleString()}. Its rounds are added to yours. Your settings and voice are replaced by the ones in it.${mine ? ` The round you are in, with ${mine} mantra${mine === 1 ? '' : 's'}, stays as it is.` : ''}`, 'Restore'))) return;
+      if (this.app.state === 'listening') await this.app.pause();
       const prof = j.data.kv && j.data.kv.profile;
       if (prof && prof.takes) for (const t of prof.takes) t.q = fromText(t.q);
-      await importAll(j.data);
+      await importAll(j.data, mine > 0);
       location.reload();
     } catch (e) {
-      this.app.toast('Could not restore: ' + (e.message || e), 5000);
+      console.warn('restore:', e);
+      this.app.toast('The backup could not be restored completely. Please try once more.', 5000);
     }
   }
 }

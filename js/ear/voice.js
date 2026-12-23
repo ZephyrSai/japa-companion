@@ -61,8 +61,18 @@ export function scoreRecord(rec, profile) {
   return { c: to(w), L: [0, 1, 2, 3].map((i) => to(w.slice(i * 4, i * 4 + 4))) };
 }
 
-// Mantras that probably went by uncounted in a stretch: enough time for them at this person's pace, and
-// enough of the mantra's words heard in it. Talk and silence have few such words.
-export function maybeMissed({ sec, heard }, pace) {
-  return Math.max(0, Math.min(Math.round((sec - 0.8) / pace), Math.floor(heard / 5)));
+// Mantras that probably went by uncounted in a stretch. There must be time for them: from the start of one
+// counted mantra to the start of the next, at this person's pace (the rest of a mantra heard only in part is
+// not a missed one). And enough of the mantra's 16 words must have been heard within the time of one mantra:
+// talk and silence have few.
+const ENOUGH = 8;
+export function maybeMissed({ sec, span, words }, pace, enough = ENOUGH) {
+  const room = span == null ? Math.round((sec - 0.8) / pace) : Math.round(span / pace) - 1;
+  let n = 0;
+  for (let i = 0; n < room && i < words.length; ) {
+    let j = i;
+    while (j < words.length && words[j] - words[i] < pace) j++;
+    if (j - i >= enough) { n++; i = j; } else i++;
+  }
+  return n;
 }

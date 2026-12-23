@@ -136,13 +136,13 @@ export class Reading {
     box.querySelectorAll('[data-img]').forEach((i) => (i.onclick = () => this.app.practice.pictures([+i.dataset.img], d.title)));
     box.querySelectorAll('[data-media]').forEach((b) => (b.onclick = () => this.app.practice.play(course.media[+b.dataset.media])));
     let y0 = 0;
-    sc.onscroll = () => { const y = sc.scrollTop, all = sc.scrollHeight - sc.clientHeight, pct = all > 4 ? Math.min(100, (100 * y) / all) : 100; $('#rbar').style.width = pct + '%'; if (Math.abs(y - y0) > 12) { box.classList.toggle('quiet', y > y0 && y > 80 && pct < 98); y0 = y; } clearTimeout(this.memo); this.memo = setTimeout(() => this.remember(), 400); };
+    sc.onscroll = () => { const y = sc.scrollTop, all = sc.scrollHeight - sc.clientHeight, pct = all > 4 ? Math.min(100, (100 * y) / all) : 100; $('#rbar').style.width = pct + '%'; if (this.jump) { this.jump = false; y0 = y; } else if (Math.abs(y - y0) > 12) { box.classList.toggle('quiet', !this.saying && y > y0 && y > 80 && pct < 98); y0 = y; } clearTimeout(this.memo); this.memo = setTimeout(() => this.remember(), 400); };
     const start = para ?? (course.read(d) < 100 ? course.place(d) : 0);
     if (start > 0) { requestAnimationFrame(() => this.to(start, 'auto')); setTimeout(() => this.doc === d && this.to(start, 'auto'), 260); if (para != null) { const e = box.querySelector(`[data-p="${para}"]`); e?.classList.add('on'); setTimeout(() => e?.classList.remove('on'), 2600); } }
     sc.focus({ preventScroll: true });
   }
   para(p) { return this.box.querySelector(`.p[data-p="${p}"]`); }
-  to(p, behavior = 'smooth') { const e = this.para(p), sc = $('#rscroll'); if (e && sc) sc.scrollTo({ top: e.offsetTop - 90, behavior }); }
+  to(p, behavior = 'smooth') { const e = this.para(p), sc = $('#rscroll'); if (!e || !sc) return; const top = Math.max(0, Math.min(e.offsetTop - 90, sc.scrollHeight - sc.clientHeight)); this.jump = behavior === 'auto' && Math.abs(top - sc.scrollTop) > 1; sc.scrollTo({ top, behavior }); } // a jump to a saved place is not reading on: the buttons stay
   top() { const sc = $('#rscroll'); if (!sc) return 0; let at = 0; for (const e of sc.querySelectorAll('.p')) { if (e.offsetTop - 110 > sc.scrollTop) break; at = +e.dataset.p; } return at; }
   remember() { const sc = $('#rscroll'); if (!this.doc || !sc) return; const all = sc.scrollHeight - sc.clientHeight, pct = all > 4 ? (100 * sc.scrollTop) / all : 100; course.setPlace(this.doc, pct > 97 ? 100 : pct, this.top()); }
   link(to) {
@@ -181,6 +181,7 @@ export class Reading {
     if (this.app.state === 'listening') return this.app.toast('I am listening to your japa. Pause it first.');
     this.app.practice.quiet(); this.hush();
     const run = (this.saying = {}), btn = $('#rsay'); btn?.setAttribute('aria-pressed', 'true');
+    this.box.classList.remove('quiet'); // the button that stops it stays in reach
     const step = (i) => {
       if (this.saying !== run) return;
       this.box.querySelector('.saying')?.classList.remove('saying');
