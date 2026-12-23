@@ -88,12 +88,18 @@ stands between them and the first screen has a thought for the day. Switching ne
 line of the mantra and one Pause button; notes come one at a time. Every page shows what most people
 need first and keeps the rest behind one button (All charts, More about this round, More settings).
 
-The picture is a lotus leaf on water. The 108 drops on it are the mala: a drop fills as a mantra is
-counted, and when the round is full they run together and a petal opens on the lotus, sixteen for a
-day's sixteen rounds. In the course the same drops are its modules. The light follows the sun.
+The picture is a mala: 108 wooden beads on a thread and a main bead with its tassel at the bottom.
+Counting goes clockwise from the main bead back to it, and a bead turns from plain wood to gold as its
+mantra is counted. When the round is full they turn back one after another, ready for the next. The main
+bead itself turns to gold with the day's rounds. In the course the same beads are its modules. Śrīla
+Prabhupāda is on the opening screen, inside the mala, and small in the top corner of every main screen;
+it is not a button and never lies over anything.
 
-- `js/leaf.js` paints the leaf once into a texture (again only when the size or the light changes).
-  A picture after that is the texture plus drops, glass buttons and the numerals, a few small quads.
+The mala lies on one of six backgrounds (`GROUNDS`), each with colours for day and for night. Light or
+dark is one choice for the whole app; on Auto the pages follow the device and the picture follows the sun.
+
+- `js/leaf.js` paints the background once into a texture (again only when the size, the light or the choice
+  changes). A picture after that is the texture plus beads, glass buttons and the numerals, a few small quads.
 - **Nothing is drawn while nothing changes.** While the microphone is on the picture moves in four
   steps a mantra plus a short ripple, at most 30 pictures a second. A phone that cannot keep up gets
   a coarser picture first and then a still one (`Stage.pace`). Without WebGL the page is plain colour
@@ -104,7 +110,7 @@ day's sixteen rounds. In the course the same drops are its modules. The light fo
 
 ## Clarity goal
 Off at first. Set to 50–95 % it is compared with each mantra's clarity (against the person's own
-baseline). Below it a mantra is **counted and marked** (a smaller, duller drop) or, by choice, **not
+baseline). Below it a mantra is **counted and marked** (a smaller, half-gold bead) or, by choice, **not
 counted**: it waits behind one line, "That one was 71%, below your 80%. Tap to count it anyway".
 Mantras whose clarity could not be measured always count. A round remembers its goal, how many
 reached it and how many were left out. Settings shows where the last 108 mantras fell, so the number

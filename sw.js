@@ -7,7 +7,7 @@ const FILES = [
   'js/audio.js', 'js/store.js', 'js/stats.js', 'js/texts.js', 'js/charts.js', 'js/views.js', 'js/setup.js', 'js/mics.js', 'js/soundcheck.js',
   'js/ear/dsp.js', 'js/ear/net.js', 'js/ear/sound.js', 'js/ear/follow.js', 'js/ear/engine.js', 'js/ear/worklet.js', 'js/ear/take.js', 'js/ear/learn.js', 'js/ear/learn-worker.js', 'js/ear/voice.js',
   'js/ear/listener.bin', 'js/ear/others.bin',
-  'icons/icon-192.png', 'icons/icon-512.png',
+  'icons/icon-192.png', 'icons/icon-512.png', 'icons/prabhupada.webp',
 ];
 const TEXT = ['course/index.json', 'course/day.json'];
 self.addEventListener('install', (e) => {

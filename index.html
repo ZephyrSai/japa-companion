@@ -17,7 +17,7 @@
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
-  <g id="i-japa"><path d="M12 3.2c3.1 3.7 5.4 6.7 5.4 9.9a5.4 5.4 0 0 1-10.8 0c0-3.2 2.3-6.2 5.4-9.9z"/><path d="M9.4 13.4a2.7 2.7 0 0 0 2.2 2.5"/><path d="M5 20.6h14"/></g>
+  <g id="i-japa"><circle cx="12" cy="9.700" r="6.500" stroke-width="3.100" stroke-dasharray=".01 3.703"/><path d="M12 16.400v4.800M10.300 17.900l-.6 3.100M13.700 17.900l.6 3.100" stroke-width="1.500"/></g>
   <g id="i-read"><path d="M12 6.4C10.2 5 7.6 4.5 4 4.7v13.1c3.6-.2 6.2.3 8 1.7 1.800-1.400 4.400-1.900 8-1.700V4.700c-3.600-.2-6.200.3-8 1.700z"/><path d="M12 6.400v13.100"/></g>
   <g id="i-practice"><rect x="7.200" y="4" width="11.600" height="14.400" rx="2.600" transform="rotate(8 13 11)"/><path d="M4.900 7.700 6.600 19a2.400 2.400 0 0 0 2.700 2l4.200-.6"/></g>
   <g id="i-journey"><path d="M12 19.500c-4.700 0-8-2.700-8.800-7 2.400-.3 4.500.2 6.100 1.500"/><path d="M12 19.500c4.700 0 8-2.700 8.800-7-2.400-.3-4.500.2-6.100 1.500"/><path d="M12 19.500c-3.500-3.200-4.400-9.400 0-14.700 4.400 5.300 3.500 11.500 0 14.700z"/></g>
@@ -46,13 +46,14 @@
   <header id="top" class="ui">
     <button class="soul" data-glass id="soul" role="switch" aria-checked="false"><i aria-hidden="true"></i>Soulful Japa</button>
     <span class="grow"></span>
+    <span class="guru" role="img" aria-label="Śrīla Prabhupāda"></span>
     <button class="round" data-glass id="btn-calm" aria-label="Dark, quiet screen"><svg><use href="#i-moon"/></svg></button>
     <button class="round" data-glass id="btn-settings" aria-label="Settings"><svg><use href="#i-gear"/></svg></button>
   </header>
 
   <section id="cover" aria-label="Welcome">
     <p class="cover-hi" id="cover-hi"></p>
-    <div id="cover-drop"></div>
+    <div id="cover-ring"><img src="icons/prabhupada.webp" alt="Śrīla Prabhupāda" width="168" height="168"></div>
     <p class="cover-go" id="cover-go">Touch to begin</p>
     <p class="cover-word" id="cover-word"></p>
     <button class="ui plain" id="cover-window" hidden>Stay in the window</button>
@@ -95,7 +96,7 @@
       <p class="under" id="rd-meta"></p>
       <div class="parts ui" id="rd-parts"></div>
       <span class="grow"></span>
-      <p class="hint" id="rd-hint">Slide a finger along the drops, or swipe</p>
+      <p class="hint" id="rd-hint">Slide a finger along the beads, or swipe</p>
       <div class="deck ui"><button class="btn main" data-glass id="rd-open">Read</button></div>
       <div class="links ui"><button id="rd-list">Chapters</button><button id="rd-practice">Practice</button><button id="rd-find">Search</button></div>
     </section>

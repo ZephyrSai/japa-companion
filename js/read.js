@@ -1,5 +1,5 @@
-// Reading. The mala is the way through the course: every drop is a bead of it, a finger along the drops
-// goes from module to module, and a drop grows as its module is read. The reader itself is a plain page.
+// Reading. The mala is the way through the course: every bead of it is a module, a finger along the beads
+// goes from one to the next, and a bead turns to gold as its module is read. The reader itself is a plain page.
 import { course, KIND, LANGS, html, plain, paras, picture, mediaURL } from './course.js';
 import * as layers from './layers.js';
 import { fmtDur } from './stats.js';

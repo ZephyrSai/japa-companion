@@ -32,7 +32,7 @@ copy must also be served over HTTPS.)
    minute of chanting. The device then learns from it, which took just under a minute on
    a MacBook Pro and will take longer on a phone. **Find the clearest microphone**
    listens through each microphone while you chant and picks the best one.
-2. Press **Begin**. The count, the drops on the leaf and the current line of the
+2. Press **Begin**. The count, the beads of the mala and the current line of the
    mantra follow your voice. Pauses are fine. The phone keeps its screen on. The moon
    button turns the screen black except for the count.
 3. At 108 the phone rings a soft bell, vibrates, and says "Round N complete" at
@@ -42,6 +42,9 @@ If it hears chanting it could not count, it says so ("I may have missed about 2 
 Tap to add them") instead of guessing. If it often misses mantras: Settings → Your voice →
 **Add more samples**, chanted the way you usually chant, or set **How carefully I count** (More settings) to Gentle. If it counts when you were not
 chanting, set it to Strict. Pause, and **−** and **+** fix the count by hand.
+
+Settings also has the **background** (lotus leaf, still water, saffron cloth, night sky, dawn clouds,
+plain) and **light or dark**.
 
 ## What the numbers mean
 - **Clarity** (0–100): how surely each word was heard, compared with your own clear
@@ -54,8 +57,9 @@ chanting, set it to Strict. Pause, and **−** and **+** fix the count by hand.
 
 ## Files
 - `index.html`, `css/`, `js/` – the app (plain JavaScript, no build step).
-- `js/leaf.js`, `js/stage.js` – the picture: a lotus leaf painted once, and 108 drops on it that
-  move only when something is counted.
+- `js/leaf.js`, `js/stage.js` – the picture: a mala of 108 wooden beads and a main bead, on a
+  background painted once; it moves only when something is counted.
+- `icons/prabhupada.webp` – Śrīla Prabhupāda, cropped from a photograph in the course (same permission).
 - `course/` – the Soulful Japa course by Madhu Pandit Dasa, ISKCON Bangalore, included with
   permission for ISKCON Bangalore. Not free to reuse. Made by `tools/pack-course.mjs`.
 - `js/ear/` – the listener: hears the mantra's words, learns a voice on the device,

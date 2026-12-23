@@ -3,6 +3,7 @@
 import { course, KIND, LANGS, html, plain, paras, picture, mediaURL } from './course.js';
 import * as layers from './layers.js';
 import { fmtDur } from './stats.js';
+import { GURU } from './texts.js';
 
 const $ = (s) => document.querySelector(s), icon = (n) => `<svg><use href="#i-${n}"/></svg>`;
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -16,9 +17,9 @@ export class Practice {
   // ---------- the page ----------
   async show(keep = false) {
     const el = $('#scr-practice'), y = keep ? el.scrollTop : 0;
-    try { await course.load(); } catch { el.innerHTML = '<div class="head"><h1>Practice</h1></div><p class="empty">The course could not be loaded. Connect to the internet once and open this page again.</p>'; return; }
+    try { await course.load(); } catch { el.innerHTML = `<div class="head"><h1>Practice</h1>${GURU}</div><p class="empty">The course could not be loaded. Connect to the internet once and open this page again.</p>`; return; }
     const now = ((this.app.roundNumber - 1) % 16) + 1, weeks = course.docs.filter((d) => d.kind === KIND.WEEK), how = weeks.find((d) => !d.tag), quotes = course.docs.filter((d) => d.kind === KIND.QUOTES), decks = course.docs.filter((d) => d.kind === KIND.DECK && !/cue cards/i.test(d.title)), thought = this.app.thought;
-    el.innerHTML = `<div class="head"><button class="icon" data-back aria-label="Back">${icon('back')}</button><h1>Practice</h1></div>
+    el.innerHTML = `<div class="head"><button class="icon" data-back aria-label="Back">${icon('back')}</button><h1>Practice</h1>${GURU}</div>
       <h2>Sixteen malas, sixteen moods</h2>
       <div class="fan" id="fan">${course.malas.map((m) => `<button class="mala" data-mala="${m.n}" style="--bg:${ground(m.n)}">${VEINS}<span class="n">${m.n}</span><b>${esc(m.name)}</b><span>${esc(m.mean)}</span>${m.n === now ? '<em>This round</em>' : ''}</button>`).join('')}</div>
       <h2>Sixteen weeks</h2>
@@ -86,7 +87,7 @@ export class Practice {
     const el = $('#scr-find');
     if (!el.firstChild) {
       const K = [['all', 'Everything'], ['q', 'Questions'], ['m', 'Modules'], ['c', 'Cards'], ['l', 'Quotes']];
-      el.innerHTML = `<div class="head"><button class="icon" data-back aria-label="Back">${icon('back')}</button><h1>Search</h1></div><label class="search">${icon('search')}<input id="fq" type="search" enterkeyhint="search" autocomplete="off" spellcheck="false" placeholder="A word, or a question" aria-label="Search the course"></label>
+      el.innerHTML = `<div class="head"><button class="icon" data-back aria-label="Back">${icon('back')}</button><h1>Search</h1>${GURU}</div><label class="search">${icon('search')}<input id="fq" type="search" enterkeyhint="search" autocomplete="off" spellcheck="false" placeholder="A word, or a question" aria-label="Search the course"></label>
         <div class="chips" id="fk">${K.map(([v, l]) => `<button data-v="${v}" aria-pressed="${v === this.kinds}">${l}</button>`).join('')}</div><div id="fr" aria-live="polite"></div>`;
       $('#fq').oninput = () => { clearTimeout(this.typing); this.typing = setTimeout(() => this.run(), 220); };
       $('#fq').onkeydown = (e) => { if (e.key === 'Enter') { e.target.blur(); this.run(); } };

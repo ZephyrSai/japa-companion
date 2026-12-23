@@ -22,7 +22,8 @@ export const DEFAULTS = {
   script: 'roman',
   textSize: 'large',
   theme: 'auto',
-  sky: 'auto', // the light on the leaf: follows the sun, or one hour of the day
+  ground: 'leaf', // what the mala lies on: leaf | water | cloth | stars | clouds | plain
+  sky: 'auto', // the hour of the light when light or dark is on auto: follows the sun, or one hour of the day
   motion: 'full',
   fullScreen: true,
   countMode: 'voice',
@@ -117,7 +118,7 @@ class App {
     if (fill && this.settings.fullScreen && canFill() && !installed()) this.fill(true);
     this.place = 'japa';
     root.dataset.place = 'japa';
-    this.stage.petals(this.petalCount());
+    this.stage.rounds16(this.petalCount());
     this.stage.show('japa', { beads: this.settings.beads, count: this.cur.mantras.length });
     this.stage.reglass(700);
     this.render();
@@ -159,7 +160,7 @@ class App {
     document.querySelectorAll('#bar [data-tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === ({ round: 'journey', practice: 'read', find: 'read' }[place] || place))));
     document.querySelectorAll('.page').forEach((p) => (p.hidden = p.id !== 'scr-' + place));
     this.stage.cover(paged ? 1 : 0);
-    if (place === 'japa') { this.stage.petals(this.petalCount(), true); this.stage.show('japa', { beads: this.settings.beads, count: this.cur.mantras.length }); this.render(); }
+    if (place === 'japa') { this.stage.rounds16(this.petalCount(), true); this.stage.show('japa', { beads: this.settings.beads, count: this.cur.mantras.length }); this.render(); }
     if (['read', 'practice', 'find'].includes(place) && !this.keeping) { this.keeping = true; navigator.serviceWorker?.controller?.postMessage('keep-text'); } // the course is kept for offline once someone uses it
     if (place === 'read') this.reading.show();
     if (place === 'practice') this.practice.show();
@@ -204,7 +205,9 @@ class App {
     this.stage.layout();
   }
   light() {
-    this.stage.sky(this.settings.sky);
+    const s = this.settings;
+    this.stage.ground = s.ground;
+    this.stage.sky(s.theme === 'light' ? 'day' : s.theme === 'dark' ? 'night' : s.sky);
   }
 
   renderMantraText(kind = 'mm') {
@@ -349,7 +352,7 @@ class App {
     this.showBelow();
     await this.saveCur();
     if (sum.complete && this.place === 'japa') {
-      this.hold = done.mantras.length; // the full count stays until the drops have run together
+      this.hold = done.mantras.length; // the full count stays until the beads have turned back
       this.stage.gather(this.petalCount(), () => { this.hold = null; this.render(); });
     }
     this.render();
@@ -553,9 +556,9 @@ class App {
     const rn = this.roundNumber;
     $('#round-line').textContent = `Round ${rn} of ${s.goalRounds}`;
     $('#calm-round').textContent = `Round ${rn}`;
-    // the drops
+    // the beads
     const goal = s.clarityGoal, st = this.stage;
-    if (!st.gathering && st.rounds !== this.petalCount()) st.petals((st.rounds = this.petalCount()));
+    if (!st.gathering && st.rounds !== this.petalCount()) st.rounds16((st.rounds = this.petalCount()));
     if (!st.gathering) this.cur.mantras.forEach((m, i) => (st.low[i] = goal && m.c != null && m.c < goal ? 1 : 0));
     if (this.place === 'japa') { st.beads = this.cur.beads; if (st.count !== real || newBead) st.drop(real, newBead); else st.aim(); st.wake(); }
     const last = this.cur.mantras.findLast((m) => m.c != null);

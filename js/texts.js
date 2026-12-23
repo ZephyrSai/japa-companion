@@ -42,3 +42,6 @@ export function clarityWord(c) {
   if (c >= 55) return 'Softer';
   return 'Faint';
 }
+
+// Śrīla Prabhupāda's picture, beside the heading of every page.
+export const GURU = '<span class="guru" role="img" aria-label="Śrīla Prabhupāda"></span>';

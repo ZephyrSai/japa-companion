@@ -2,11 +2,11 @@
 import { rounds as roundsDB, details as detailsDB, events as eventsDB, kv, exportAll, importAll, wipe, localDate } from './store.js';
 import { dayAggregate, lastNDates, streak, fmtDur, fmtNum, unpackDetails, roundMs } from './stats.js';
 import { barChart, lineChart, heatmap } from './charts.js';
-import { SCRIPTS, LINE_NAMES, clarityWord } from './texts.js';
+import { SCRIPTS, LINE_NAMES, clarityWord, GURU } from './texts.js';
 import { Engine } from './ear/engine.js';
 import { scoreRecord } from './ear/voice.js';
 import { MicPicker } from './mics.js';
-import { HOURS } from './leaf.js';
+import { HOURS, GROUNDS } from './leaf.js';
 import { course, picture, mediaURL } from './course.js';
 import * as layers from './layers.js';
 
@@ -20,7 +20,7 @@ const toText = (q) => { let o = ''; for (let i = 0; i < q.length; i += 8192) o +
 const fromText = (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
 
 const icon = (n) => `<svg><use href="#i-${n}"/></svg>`;
-const heads = (t, extra = '') => `<div class="head"><h1>${t}</h1>${extra}</div>`;
+const heads = (t, extra = '') => `<div class="head"><h1>${t}</h1>${extra}${GURU}</div>`;
 const COURSE_CACHE = 'japa-course-1'; // same name in sw.js
 
 // a chart behind "More" is drawn when it is opened
@@ -185,9 +185,11 @@ export class Views {
     const seg = (key, opts) => `<div class="seg" data-seg="${key}">${opts.map(([v, l]) => `<button data-v="${v}" aria-pressed="${s[key] === v}">${l}</button>`).join('')}</div>`;
     const row = (label, ctl, sub = '', stack = false) => `<div class="set-row${stack ? ' stack' : ''}"><div class="lbl">${label}${sub ? `<small>${sub}</small>` : ''}</div>${ctl}</div>`;
     const samples = p ? p.takes.reduce((n, t) => n + (t.mantras || 0), 0) : 0;
-    el.innerHTML = `<div class="head"><button class="icon" id="st-back" aria-label="Back">${icon('back')}</button><h1>Settings</h1></div>
+    el.innerHTML = `<div class="head"><button class="icon" id="st-back" aria-label="Back">${icon('back')}</button><h1>Settings</h1>${GURU}</div>
       <div class="group">
         ${row('<b>Soulful Japa</b>', `<label class="switch"><input type="checkbox" id="st-soul" ${s.soulful ? 'checked' : ''}><span></span></label>`, 'Adds the course, practice and daily thoughts to your chanting')}
+        ${row('Background', `<div class="grounds" role="radiogroup" aria-label="Background">${Object.entries(GROUNDS).map(([k, v]) => `<button role="radio" aria-checked="${s.ground === k}" data-ground="${k}"><i></i>${v}</button>`).join('')}</div>`, '', true)}
+        ${row('Light or dark', seg('theme', [['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']]))}
         ${row('Rounds each day', `<div class="stepper"><button data-step="-1" aria-label="Fewer rounds">${icon('minus')}</button><output id="goal-out">${s.goalRounds}</output><button data-step="1" aria-label="More rounds">${icon('plus')}</button></div>`)}
         ${row('Count by', seg('countMode', [['voice', 'Voice'], ['tap', 'Tap']]))}
         ${row('Text size', seg('textSize', [['normal', 'A'], ['large', 'A+'], ['xl', 'A++']]))}</div>
@@ -201,8 +203,7 @@ export class Views {
         ${row('Mantras in a round', sel('beads', [[108, '108, full mala'], [54, '54'], [27, '27'], [16, '16'], [8, '8']]))}
         ${row('Pañca-tattva ends a round', sw('ptCloses'), 'if I am within 8 of the end when you chant it')}
         ${row('Mantra script', sel('script', Object.entries(SCRIPTS).map(([k, v]) => [k, v.name])))}
-        ${row('Light on the leaf', sel('sky', Object.entries(HOURS)))}
-        ${row('Pages', seg('theme', [['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']]))}
+        ${s.theme === 'auto' ? row('Hour of the light', sel('sky', Object.entries(HOURS))) : ''}
         ${row('Movement', seg('motion', [['full', 'Flowing'], ['still', 'Still']]))}
         ${row('Full screen', sw('fullScreen'), 'fills the screen from the first touch')}
         ${row('Keep the screen on while chanting', sw('wakeLock'))}</div>
@@ -227,6 +228,11 @@ export class Views {
     if (s.soulful) this.offline();
     $('#st-soul').onchange = (e) => { const y = el.scrollTop; app.soulful(e.target.checked).then(() => { this.settings(); el.scrollTop = y; }); };
     new MicPicker(app, $('#st-mic'));
+    el.querySelectorAll('[data-ground]').forEach((b) => {
+      const pic = app.stage.leaf.groundStill(b.dataset.ground, 104, 76);
+      if (pic) b.firstChild.append(pic);
+      b.onclick = () => { app.saveSettings({ ground: b.dataset.ground }); el.querySelectorAll('[data-ground]').forEach((x) => x.setAttribute('aria-checked', String(x === b))); };
+    });
     const save = (patch) => app.saveSettings(patch).then(() => { const y = el.scrollTop; this.settings(); el.scrollTop = y; });
     el.querySelectorAll('select[data-key]').forEach((x) => (x.onchange = () => {
       const v = x.value;
