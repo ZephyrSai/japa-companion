@@ -23,29 +23,32 @@ app and works offline. (A microphone needs `https://` or `localhost`, so any oth
 copy must also be served over HTTPS.)
 
 ## First use
-1. **Learn my voice** (about a minute): chant one mantra slowly and clearly, three
-   times; then three mantras at your usual pace; then, if you like, the
-   Pañca-tattva once. Keep the phone where it will stay while you chant.
+1. **Learn my voice**: chant one mantra slowly and clearly, three times; then three
+   mantras at your usual pace; then, if you like, the Pañca-tattva once. That is about a
+   minute of chanting. The device then learns from it, which took just under a minute on
+   a MacBook Pro and will take longer on a phone. **Find the clearest microphone**
+   listens through each microphone while you chant and picks the best one.
 2. Press **Begin chanting**. The count, the bead ring and the current line of the
    mantra follow your voice. Pauses are fine. The phone keeps its screen on.
 3. At 108 the phone rings a soft bell, vibrates, and says "Round N complete" at
    your next pause.
 
-If it misses mantras: Settings → Your voice → **Add 2 more samples**, chanted the way
-you usually chant, or set **How strict** to Gentle. If it counts when you were not
+If it hears chanting it could not count, it says so ("I may have missed 2 mantras — tap
+to add them") instead of guessing. If it often misses mantras: Settings → Your voice →
+**Add more samples**, chanted the way you usually chant, or set **How strict** to Gentle. If it counts when you were not
 chanting, set it to Strict. **− one / + one** fix the count by hand at any time.
 
 ## What the numbers mean
-- **Clarity** (0–100): how close a mantra sounds to your own clear takes. 100 = as
-  clear as your baseline. It never changes the count.
+- **Clarity** (0–100): how surely each word was heard, compared with your own clear
+  takes. 100 = as clear as your baseline. It never changes the count.
 - **Sustain**: clarity in the last third of a round compared with the first third.
 - **Round time**: first mantra to last, leaving out breaks longer than 15 s.
 
 ## Files
 - `index.html`, `css/`, `js/` – the app (plain JavaScript, no build step).
-- `js/engine/` – the listening engine (also runs in Node for tests).
-- `tools/` – synthetic test-audio generator and the accuracy harness.
-- `test/` – sample recordings for trying the app without chanting are not in the
-  repository; make them with `node tools/synth.mjs <clips>` then
-  `node tools/eval.mjs <clips> --wav test` (macOS, needs ffmpeg).
+- `js/ear/` – the listener: hears the mantra's words, learns a voice on the device,
+  counts (also runs in Node for tests).
+- `tools/` – a voice-sample capture page (`tools/capture/server.py`), `tools/learn.mjs`
+  (runs the app's own setup and counting on saved recordings), `tools/hear.mjs` (counts
+  a recording with a learned voice) and a synthetic clip generator (macOS).
 - `docs/DESIGN.md` – how it works, choices made, measured accuracy.

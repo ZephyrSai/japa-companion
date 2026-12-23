@@ -1,4 +1,13 @@
+// The microphones this device offers. Names are only given once the microphone has been allowed.
+export async function listMics() {
+  if (!navigator.mediaDevices?.enumerateDevices) return [];
+  const all = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput' && d.deviceId && !['default', 'communications'].includes(d.deviceId));
+  return all.map((d, i) => ({ id: d.deviceId, label: d.label || `Microphone ${i + 1}`, named: !!d.label, bluetooth: isBluetooth(d.label) }));
+}
+
 // Microphone (or a test file) -> AudioWorklet engine. Messages from the engine are re-emitted.
+import { isBluetooth } from './soundcheck.js';
+
 export class Listener {
   constructor() {
     this.handlers = {};
@@ -16,12 +25,16 @@ export class Listener {
     return !!this.node;
   }
 
-  async init() {
-    if (this.node) return;
+  // A fresh audio context for each listening session, made after the microphone is open. Bluetooth
+  // headsets switch into call mode when their microphone opens, which changes the sound settings;
+  // a context made before that (or kept from an earlier session) can play the sound back chopped or
+  // too fast. Any earlier context is closed.
+  async _makeContext() {
+    await this._closeContext();
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC || !window.AudioWorkletNode) throw new Error('no-audio');
     this.ctx = new AC({ latencyHint: 'playback' });
-    await this.ctx.audioWorklet.addModule(new URL('./engine/worklet.js', import.meta.url));
+    await this.ctx.audioWorklet.addModule(new URL('./ear/worklet.js', import.meta.url));
     this.node = new AudioWorkletNode(this.ctx, 'japa-processor', {
       numberOfInputs: 1,
       numberOfOutputs: 1,
@@ -33,11 +46,37 @@ export class Listener {
     const sink = this.ctx.createGain();
     sink.gain.value = 0;
     this.node.connect(sink).connect(this.ctx.destination);
+    this.offset = null;
+    this.clockMarks = [];
     this.node.port.onmessage = (e) => {
       const m = e.data;
-      if (m.type === 'level') this.offset = Date.now() - m.t * 1000;
+      if (m.type === 'level') {
+        this.offset = Date.now() - m.t * 1000;
+        this._clock(m.t);
+      }
       this.emit(m);
     };
+  }
+
+  async _closeContext() {
+    if (!this.ctx) return;
+    try { this.node?.disconnect(); } catch {}
+    try { await this.ctx.close(); } catch {}
+    this.ctx = null;
+    this.node = null;
+  }
+
+  // Does the audio keep up with the clock? If sound is being dropped before it reaches us, the
+  // engine's time falls behind real time. Measured over the last 10 s while the page is in front.
+  _clock(t) {
+    if (document.visibilityState !== 'visible') { this.clockMarks = []; return; }
+    const now = performance.now();
+    const marks = this.clockMarks;
+    marks.push([now, t]);
+    while (marks.length && now - marks[0][0] > 10000) marks.shift();
+    if (now - marks[0][0] < 8000) return;
+    const ratio = (t - marks[0][1]) / ((now - marks[0][0]) / 1000);
+    this.emit({ type: 'clock', ratio });
   }
 
   toEpoch(t) {
@@ -47,14 +86,11 @@ export class Listener {
   send(m) {
     this.node?.port.postMessage(m);
   }
-  setProfile(profile, sensitivity) {
-    this.send({ type: 'profile', profile, sensitivity });
+  setVoice(weights, sensitivity = 'normal') {
+    this.send({ type: 'weights', weights, sensitivity });
   }
   setMode(mode) {
     this.send({ type: 'mode', mode });
-  }
-  mute(seconds) {
-    this.send({ type: 'mute', seconds });
   }
 
   // Count the mantra in progress (if nearly complete) and wait until the engine has done so.
@@ -67,18 +103,37 @@ export class Listener {
     });
   }
 
-  async start({ processing = false } = {}) {
-    await this.init();
+  async start({ processing = false, micId = '' } = {}) {
     if (this.src) return;
-    if (this.testFile) return this._startFile(this.testFile);
-    this.stream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: processing, noiseSuppression: processing, autoGainControl: processing, channelCount: 1 },
-    });
-    this.src = this.ctx.createMediaStreamSource(this.stream);
-    this.src.connect(this.node);
+    if (this.testFile) {
+      await this._makeContext();
+      this.info = { label: 'test file', bluetooth: false };
+      return this._startFile(this.testFile);
+    }
+    // microphone first, then the audio context (see _makeContext)
+    const audio = { echoCancellation: processing, noiseSuppression: processing, autoGainControl: processing, channelCount: 1 };
+    this.fellBack = false;
+    try {
+      this.stream = await navigator.mediaDevices.getUserMedia({ audio: micId ? { ...audio, deviceId: { exact: micId } } : audio });
+    } catch (e) {
+      if (!micId || e.name === 'NotAllowedError') throw e;
+      this.stream = await navigator.mediaDevices.getUserMedia({ audio }); // the chosen microphone is not there: use the usual one
+      this.fellBack = true;
+    }
     const track = this.stream.getAudioTracks()[0];
+    try {
+      await this._makeContext();
+      this.src = this.ctx.createMediaStreamSource(this.stream);
+      this.src.connect(this.node);
+      await this.ctx.resume();
+      if (this.ctx.state !== 'running') throw new Error('audio-suspended');
+    } catch (e) {
+      await this.stop();
+      throw e;
+    }
     track.onended = () => this.emit({ type: 'mic-lost' });
-    await this.ctx.resume();
+    const st = track.getSettings ? track.getSettings() : {};
+    this.info = { id: st.deviceId || '', label: track.label || '', bluetooth: isBluetooth(track.label), trackRate: st.sampleRate || null, ctxRate: this.ctx.sampleRate };
   }
 
   async _startFile(file) {

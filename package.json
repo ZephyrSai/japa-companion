@@ -5,6 +5,8 @@
   "scripts": {
     "serve": "python3 -m http.server 8841",
     "synth": "node tools/synth.mjs ${AUDIO_DIR:-testaudio}",
-    "eval": "node tools/eval.mjs ${AUDIO_DIR:-testaudio}"
+    "capture": "python3 tools/capture/server.py 8850",
+    "hear": "node tools/hear.mjs",
+    "learn": "node tools/learn.mjs"
   }
 }

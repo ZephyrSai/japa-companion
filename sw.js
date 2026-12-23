@@ -1,9 +1,11 @@
 // Offline cache: the whole app is a handful of static files.
-const CACHE = 'japa-v2';
+const CACHE = 'japa-v6';
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/audio.js', 'js/store.js', 'js/stats.js', 'js/texts.js', 'js/charts.js', 'js/views.js', 'js/setup.js',
-  'js/engine/dsp.js', 'js/engine/decoder.js', 'js/engine/engine.js', 'js/engine/calib.js', 'js/engine/worklet.js',
+  'js/mics.js', 'js/soundcheck.js',
+  'js/ear/dsp.js', 'js/ear/net.js', 'js/ear/sound.js', 'js/ear/follow.js', 'js/ear/engine.js', 'js/ear/worklet.js', 'js/ear/take.js', 'js/ear/learn.js', 'js/ear/learn-worker.js', 'js/ear/voice.js',
+  'js/ear/listener.bin', 'js/ear/others.bin',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png',
 ];
 self.addEventListener('install', (e) => {

@@ -28,8 +28,9 @@
     <section class="screen active" id="scr-chant" aria-label="Chant">
       <div id="welcome" class="card hidden">
         <h2>Namaste 🙏</h2>
+        <p class="sound-note" id="welcome-relearn" hidden>This update listens in a new way and counts far better, soft voices most of all. Please let it learn your voice once more. Your counts and history are kept.</p>
         <p>This companion listens while you chant and counts each Hare Kṛṣṇa mahā-mantra for you — no beads or tapping needed.</p>
-        <p class="muted small">First it learns how <em>you</em> chant: about one minute. Nothing is recorded or sent anywhere; only a small voice pattern stays on this phone.</p>
+        <p class="muted small">First it learns how <em>you</em> chant: about a minute of chanting, then a minute or a few of learning. No audio is saved or sent anywhere; only a small voice pattern stays on this device.</p>
         <button class="btn big" id="btn-setup-start">Learn my voice</button>
         <button class="btn line" id="btn-tap-mode" style="width:100%;margin-top:10px">Use tap counting instead</button>
       </div>
@@ -50,6 +51,8 @@
           <span class="chip">Round <b id="chip-round-time">0:00</b></span>
           <span class="chip"><span class="dot" id="chip-clarity-dot"></span><span id="chip-clarity">Clarity —</span></span>
         </div>
+        <div class="sound-note warn" id="sound-note" role="status" hidden></div>
+        <button class="sound-note" id="missed" hidden></button>
         <div class="primary">
           <button class="btn big" id="btn-start">
             <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V21h2v-2.1a7 7 0 0 0 6-6.9h-2z"/></svg>
@@ -62,7 +65,7 @@
             <button class="btn ghost" id="btn-plus" aria-label="Add one">+ one</button>
             <button class="btn ghost" id="btn-end" aria-label="End round now">End round</button>
           </div>
-          <p class="muted small center" id="chant-hint">Keep the phone where it was when it learned your voice. The count follows your voice — no need to touch anything.</p>
+          <p class="muted small center" id="chant-hint">Sit where you sat when I learned your voice. The count follows your voice — no need to touch anything.</p>
         </div>
       </div>
     </section>
@@ -100,6 +103,7 @@
 <div class="calm" id="calm" role="dialog" aria-label="Calm screen">
   <div class="count" id="calm-count">0</div>
   <div id="calm-round">Round 1</div>
+  <div class="calm-sound" id="calm-sound" hidden></div>
   <div class="hint">Tap anywhere to return</div>
 </div>
 

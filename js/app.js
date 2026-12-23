@@ -1,7 +1,8 @@
 // Japa Companion — main controller.
 import { kv, rounds as roundsDB, details as detailsDB, events as eventsDB, localDate } from './store.js';
 import { Listener } from './audio.js';
-import { scoreRecord } from './engine/calib.js';
+import { scoreRecord, maybeMissed, learnProfile, PROFILE_VERSION, EAR } from './ear/voice.js';
+import { SoundCheck, issueText } from './soundcheck.js';
 import { summarize, packDetails, fmtDur, activeMs, roundMs } from './stats.js';
 import { SCRIPTS, clarityWord } from './texts.js';
 import { VoiceSetup } from './setup.js';
@@ -26,11 +27,13 @@ export const DEFAULTS = {
   wakeLock: true,
   autoStopMin: 20,
   micProcessing: false,
+  micId: '', // '' = the device's own choice
 };
 
 class App {
   constructor() {
     this.listener = new Listener();
+    this.sound = new SoundCheck();
     this.setup = new VoiceSetup(this);
     this.views = new Views(this);
     this.cur = null;
@@ -43,6 +46,14 @@ class App {
   async init() {
     this.settings = { ...DEFAULTS, ...((await kv.get('settings')) || {}) };
     this.profile = (await kv.get('profile')) || null;
+    if (this.profile && (this.profile.version || 1) < PROFILE_VERSION) {
+      // learned by an older version that heard differently: keep it aside, ask for the setup again
+      await kv.set('profileOld', this.profile);
+      await kv.set('profile', null);
+      this.profile = null;
+      this.relearn = true;
+    }
+    if (this.profile && (this.profile.ear !== EAR || !this.profile.weights)) this.refreshVoice();
     this.cur = (await kv.get('current')) || null;
     if (!this.cur || this.cur.beads !== this.settings.beads) this.cur = this.newRound(this.cur?.ptBefore);
     this.applyLook();
@@ -52,6 +63,8 @@ class App {
     this.render();
     this.listener.on('mantras', (m) => this.onRecords(m.recs));
     this.listener.on('level', (m) => this.onLevel(m));
+    this.listener.on('quality', (q) => { if (this.state === 'listening') this.showSound(this.sound.push(q)); });
+    this.listener.on('clock', (m) => this.sound.setClock(m.ratio));
     this.listener.on('mic-lost', () => { this.pause(); this.toast('The microphone was taken by another app. Press Begin to continue.'); });
     this.listener.on('file-ended', () => this.state === 'listening' && setTimeout(() => this.pause(), 1500));
     setInterval(() => this.tick(), 1000);
@@ -62,6 +75,27 @@ class App {
     });
     window.japa = this; // for testing from the console
   }
+
+  // The listener that ships with the app has improved (or this voice came from a backup): learn the voice
+  // again from the kept setup patterns, quietly. Until then the old one, if any, goes on counting.
+  async refreshVoice() {
+    const old = this.profile;
+    if (!old.weights) this.profile = null;
+    this.refreshing = true;
+    this.render();
+    try {
+      const { profile } = await learnProfile(old.takes);
+      if (!profile) throw new Error('could not learn from the kept samples');
+      await this.saveProfile({ ...profile, createdAt: old.createdAt, updatedAt: old.updatedAt }, false);
+      this.toast('Your voice pattern is up to date 🙏');
+    } catch (e) {
+      console.warn('voice refresh:', e);
+      this.relearn = !old.weights;
+    }
+    this.refreshing = false;
+    this.render();
+  }
+  micOptions() { return { processing: this.settings.micProcessing, micId: this.settings.micId }; }
 
   // ---------- look ----------
   applyLook() {
@@ -132,8 +166,30 @@ class App {
   async onRecords(recs) {
     for (const r of recs) {
       if (r.cls === 'pt') await this.onPanchaTattva(r);
-      else await this.addMantra(this.mantraFromRecord(r));
+      else {
+        this.missed = (this.missed || 0) + (r.gap ? maybeMissed(r.gap, this.pace()) : 0);
+        await this.addMantra(this.mantraFromRecord(r));
+      }
     }
+    this.showMissed(0);
+  }
+
+  // seconds per mantra: how it has been going, or the setup's usual pace
+  pace() {
+    const t = this.cur.mantras.slice(-24).map((m, i, a) => (i ? (m.s - a[i - 1].s) / 1000 : 0)).filter((d) => d > 1.2 && d < 30).sort((a, b) => a - b), set = this.profile?.naturalDur || this.profile?.clearDur || 5;
+    return t.length >= 8 ? Math.min(t[t.length >> 1], set * 1.6) : set;
+  }
+  // An honest hint instead of a wrong number: chanting was heard that did not become a count.
+  showMissed(open) {
+    const n = (this.missed || 0) + (open >= 2 ? open : 0), b = $('#missed');
+    b.hidden = !n || this.state !== 'listening';
+    if (!b.hidden) b.textContent = `I may have missed ${n === 1 ? 'one mantra' : `about ${n} mantras`} — tap to add ${n === 1 ? 'it' : 'them'}`;
+  }
+  async addMissed() {
+    const n = this.missed || 0;
+    this.missed = 0;
+    this.showMissed(0);
+    for (let i = 0; i < n; i++) await this.plusOne();
   }
 
   async addMantra(m) {
@@ -150,12 +206,14 @@ class App {
     this.renderMantraText('pt');
     clearTimeout(this.ptTimer);
     this.ptTimer = setTimeout(() => this.renderMantraText('mm'), 6000);
-    const n = this.cur.mantras.length;
+    const n = this.cur.mantras.length, last = this.cur.mantras[n - 1];
+    // talk can sound like it for some voices, so it only closes a round when it follows straight after a mantra
+    const straightAfter = last && t - last.e < 8000;
     if (n === 0) {
       this.cur.ptBefore = true;
       await this.saveCur();
       this.toast('Pañca-tattva mantra 🙏');
-    } else if (this.settings.ptCloses && n >= this.cur.beads - 8) {
+    } else if (this.settings.ptCloses && straightAfter && n >= this.cur.beads - 8) {
       await this.completeRound('pt');
       this.cur.ptBefore = true;
       await this.saveCur();
@@ -173,6 +231,8 @@ class App {
     await detailsDB.put(packDetails(done));
     await this.refreshToday();
     this.cur = this.newRound();
+    this.missed = 0;
+    this.showMissed(0);
     await this.saveCur();
     this.render();
     if (sum.complete) this.celebrate(sum);
@@ -261,13 +321,15 @@ class App {
   async start() {
     if (this.state !== 'idle') return;
     if (this.settings.countMode === 'tap') return;
-    if (!this.profile) return this.setup.open('full');
+    if (!this.profile) return this.refreshing ? this.toast('One moment — I am still learning your voice.') : this.setup.open('full');
     this.state = 'starting';
     this.render();
     try {
-      await this.listener.start({ processing: this.settings.micProcessing });
-      this.listener.setProfile(this.profile, this.settings.sensitivity);
+      await this.listener.start(this.micOptions());
+      if (this.listener.fellBack) this.toast('The microphone you chose is not connected, so I am using the usual one.', 5000);
+      this.listener.setVoice(this.profile.weights, this.settings.sensitivity);
       this.listener.setMode('count');
+      this.sound.reset();
       this.state = 'listening';
       this.lastVoiceAt = Date.now();
       this.lockScreen(true);
@@ -285,13 +347,27 @@ class App {
     this.listener.setMode('idle');
     await this.listener.stop();
     this.state = 'idle';
+    this.showSound(null);
+    this.showMissed(0);
     this.lockScreen(false);
     this.render();
+  }
+
+  // A plain note under the count when the microphone can't hear well (see soundcheck.js).
+  showSound(issue) {
+    const text = issue ? issueText(issue, this.listener.info?.bluetooth) : '';
+    for (const id of ['#sound-note', '#calm-sound']) {
+      const el = $(id);
+      if (!el || el.textContent === text) continue;
+      el.textContent = text;
+      el.hidden = !text;
+    }
   }
 
   micErrorText(e) {
     if (e && e.name === 'NotAllowedError') return 'Microphone permission was refused. Allow the microphone for this site in the browser settings, then try again.';
     if (e && e.name === 'NotFoundError') return 'No microphone was found on this device.';
+    if (e && e.message === 'audio-suspended') return 'The browser kept the sound switched off. Please press Begin again.';
     if (e && e.message === 'no-audio') return 'This browser cannot process audio. Please use a recent Chrome or Safari.';
     return 'Could not start the microphone' + (e && e.message ? `: ${e.message}` : '.');
   }
@@ -319,6 +395,7 @@ class App {
       bars.forEach((b, i) => (b.style.height = Math.max(3, 14 * Math.min(1, lv * (0.6 + 0.4 * Math.sin(i * 1.7 + Date.now() / 150) ** 2))) + 'px'));
       $('#listen-text').textContent = m.voiced ? 'Hearing you' : 'Listening';
     }
+    if (m.open && this.state === 'listening') this.showMissed(maybeMissed(m.open, this.pace()));
     const p = m.progress;
     if (p && this.textKind !== 'pt') {
       const on = p.inMantra && p.cls !== 'pt' ? p.line : -1;
@@ -342,6 +419,9 @@ class App {
     const s = this.settings, n = this.cur.mantras.length;
     const tap = s.countMode === 'tap';
     $('#welcome').classList.toggle('hidden', !!this.profile || tap);
+    $('#welcome-relearn').hidden = !this.relearn;
+    $('#btn-setup-start').disabled = !!this.refreshing;
+    $('#btn-setup-start').textContent = this.refreshing ? 'Learning your saved voice again…' : 'Learn my voice';
     $('#chant-main').classList.toggle('hidden', !this.profile && !tap);
     $('#count').textContent = n;
     $('#count-of').textContent = `of ${this.cur.beads}`;
@@ -373,7 +453,7 @@ class App {
       ? 'Tap anywhere on the beads to count one mantra.'
       : this.state === 'listening'
         ? 'Chant at your own pace. Pauses are fine — the count waits for you.'
-        : 'Keep the phone where it was when it learned your voice. The count follows your voice — no need to touch anything.';
+        : 'Sit where you sat when I learned your voice. The count follows your voice — no need to touch anything.';
     this.tick();
   }
 
@@ -417,19 +497,21 @@ class App {
 
   async saveProfile(profile, isNew) {
     this.profile = profile;
+    this.relearn = false;
     await kv.set('profile', profile);
     if (isNew) {
       const hist = (await kv.get('profileHistory')) || [];
       hist.push({ at: profile.createdAt, clearDur: profile.clearDur, naturalDur: profile.naturalDur });
       await kv.set('profileHistory', hist);
     }
-    if (this.listener.ready) this.listener.setProfile(profile, this.settings.sensitivity);
+    if (this.listener.ready && this.state === 'listening') this.listener.setVoice(profile.weights, this.settings.sensitivity);
     this.render();
   }
 
   bind() {
     $('#btn-start').onclick = () => (this.state === 'listening' ? this.pause() : this.start());
     $('#btn-plus').onclick = () => this.plusOne();
+    $('#missed').onclick = () => this.addMissed();
     $('#btn-minus').onclick = () => this.minusOne();
     $('#btn-end').onclick = () => this.endRoundNow();
     $('#btn-setup-start').onclick = () => this.setup.open('full');

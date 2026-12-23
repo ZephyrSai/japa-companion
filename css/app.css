@@ -163,6 +163,21 @@ nav.tabs button[aria-selected='true'] { color: var(--accent); }
 .chip b { font-variant-numeric: tabular-nums; }
 .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; background: var(--bead); }
 
+.sound-note {
+  margin: 10px auto 0; max-width: 30em; padding: 10px 14px; border-radius: 14px; font-size: 0.86em; line-height: 1.4;
+  background: var(--surface-2); color: var(--text-2); text-align: left;
+}
+.sound-note.warn {
+  background: color-mix(in srgb, var(--gold) 14%, var(--surface)); color: var(--text);
+  border: 1px solid color-mix(in srgb, var(--gold) 55%, var(--line));
+}
+.sound-note.warn::before { content: '⚠ '; }
+.sound-note[hidden], .calm-sound[hidden] { display: none; }
+button.sound-note { width: 100%; border: 1px solid var(--line); font: inherit; font-size: 0.9em; font-weight: 600; text-align: center; min-height: 48px; }
+.mic-pick { display: flex; align-items: center; gap: 12px; }
+.mic-pick span { flex: 1; }
+.mic-pick select { background: var(--surface-2); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; min-height: 48px; max-width: 65%; }
+.calm-sound { max-width: 22em; text-align: center; font-size: 0.85em; color: #e0b452; padding: 0 20px; }
 .primary { margin-top: 10px; }
 #chant-hint { margin: 12px 4px 0; }
 /* very short screens (browser with its address bar): Begin goes right under the beads */
@@ -170,6 +185,7 @@ nav.tabs button[aria-selected='true'] { color: var(--accent); }
   #chant-main .mala-wrap { order: 1; }
   #chant-main .round-line { order: 0; }
   #chant-main .chips { order: 2; }
+  #chant-main .sound-note { order: 2; }
   #chant-main .primary { order: 3; }
   #chant-main .mantra-text { order: 4; }
   #chant-main .progress-line { order: 5; }

@@ -1,41 +1,11 @@
 // Guided voice setup: learns how this person chants (about one minute).
-import { buildProfile, addTakes } from './engine/calib.js';
+import { earFiles, learnProfile } from './ear/voice.js';
 import { SCRIPTS } from './texts.js';
-import { FRAME_SEC } from './engine/dsp.js';
+import { Take, TAKE_CFG } from './ear/take.js';
+import { MicPicker } from './mics.js';
+import { SoundCheck, issueText } from './soundcheck.js';
 
 const $ = (s) => document.querySelector(s);
-
-// Records one "take": starts at the first voice, ends after a pause of `endSilence` seconds.
-class Take {
-  constructor({ minVoiced = 1.5, endSilence = 2.0, maxSec = 75 }) {
-    Object.assign(this, { minVoiced, endSilence, maxSec });
-    this.reset();
-  }
-  reset() {
-    this.pre = [];
-    this.frames = [];
-    this.started = false;
-    this.voiced = 0;
-    this.silent = 0;
-  }
-  push(fr) {
-    if (!this.started) {
-      this.pre.push(fr);
-      if (this.pre.length > 25) this.pre.shift();
-      if (fr.voiced) { this.started = true; this.frames = this.pre.slice(); this.t0 = fr.t; }
-      return 'waiting';
-    }
-    this.frames.push(fr);
-    if (fr.voiced) { this.voiced += FRAME_SEC; this.silent = 0; } else this.silent += FRAME_SEC;
-    if (this.silent >= this.endSilence) {
-      if (this.voiced >= this.minVoiced) return 'done';
-      this.reset(); // just a cough or a word: keep waiting
-      return 'waiting';
-    }
-    if (fr.t - this.t0 > this.maxSec) return 'done';
-    return 'speaking';
-  }
-}
 
 export class VoiceSetup {
   constructor(app) {
@@ -52,10 +22,15 @@ export class VoiceSetup {
   async open(mode = 'full') {
     this.mode = mode; // 'full' | 'add'
     this.takes = { clear: [], natural: null, pt: [] };
+    this.extra = [];
+    earFiles().catch(() => {}); // start loading the listener
     this.root.classList.add('show');
     this.offFrames = this.app.listener.on('frames', (m) => this.onFrames(m.frames));
     this.offLevel = this.app.listener.on('level', (m) => this.onLevel(m));
-    if (mode === 'add') return this.recordStep({ kind: 'clear', index: this.app.profile.templates.filter((t) => t.kind === 'clear' && !t.reduced).length, addCount: 2 });
+    this.sound = new SoundCheck();
+    this.offQuality = this.app.listener.on('quality', (q) => this.onQuality(q));
+    this.offClock = this.app.listener.on('clock', (m) => this.sound.setClock(m.ratio));
+    if (mode === 'add') return this.recordStep({ kind: 'natural', index: 0, addCount: 2 });
     this.intro();
   }
 
@@ -63,8 +38,11 @@ export class VoiceSetup {
     this.take = null;
     this.offFrames?.();
     this.offLevel?.();
+    this.offQuality?.();
+    this.offClock?.();
     this.app.listener.setMode('idle');
     await this.app.listener.stop();
+    this.run = null;
     this.root.classList.remove('show');
     this.app.lockScreen(false);
   }
@@ -78,23 +56,27 @@ export class VoiceSetup {
     this.inner.innerHTML = `
       ${this.stepsBar(-1)}
       <h2>Let's learn your voice</h2>
-      <p>Sit as you usually do when chanting, with the phone where it will stay while you chant.</p>
+      <p>Sit as you usually do when chanting, with the phone or computer where it will stay.</p>
+      <div class="card" id="su-mic"></div>
       <ol class="result-list">
         <li><span>1.</span><span>Chant <b>one</b> mahā-mantra slowly and clearly, then stop. We do this three times.</span></li>
         <li><span>2.</span><span>Chant <b>three</b> mantras one after another at your usual pace.</span></li>
         <li><span>3.</span><span>Optional: chant the <b>Pañca-tattva</b> mantra once.</span></li>
       </ol>
-      <p class="note">Nothing is recorded or saved as audio. Only a small pattern of your voice stays on this phone.</p>
+      <p class="note">No audio is saved or sent anywhere. Only a small pattern of your voice stays on this device.</p>
       <div class="grow"></div>
       <button class="btn big" id="su-go">I'm ready</button>
       <button class="btn line" id="su-cancel" style="margin-top:10px">Not now</button>`;
-    $('#su-go').onclick = () => this.recordStep({ kind: 'clear', index: 0 });
-    $('#su-cancel').onclick = () => this.close();
+    this.mics = new MicPicker(this.app, $('#su-mic'));
+    $('#su-go').onclick = () => !this.mics.busy && this.recordStep({ kind: 'clear', index: 0 });
+    $('#su-cancel').onclick = () => !this.mics.busy && this.close();
   }
 
   async startListening() {
     try {
-      await this.app.listener.start({ processing: this.app.settings.micProcessing });
+      const { general } = await earFiles();
+      await this.app.listener.start(this.app.micOptions());
+      this.app.listener.setVoice(general);
       this.app.listener.setMode('capture');
       this.app.lockScreen(true);
       return true;
@@ -110,14 +92,12 @@ export class VoiceSetup {
     const { kind, index } = step;
     const n = kind === 'clear' ? index : kind === 'natural' ? 3 : 4;
     const pause = this.app.settings.takePause || 2;
-    const cfg =
-      kind === 'natural' ? { minVoiced: 4, endSilence: pause + 0.5 } : kind === 'pt' ? { minVoiced: 1.5, endSilence: pause } : { minVoiced: 1.5, endSilence: pause };
-    this.take = new Take(cfg);
+    this.take = new Take(TAKE_CFG(kind, pause));
     const add = this.mode === 'add';
     const title =
       kind === 'clear'
-        ? add ? `Extra mantra ${index - (this.addStart ??= index) + 1} of ${step.addCount}` : `Mantra ${index + 1} of 3 — slowly and clearly`
-        : kind === 'natural' ? 'Now three mantras at your usual pace' : 'Pañca-tattva mantra (optional)';
+        ? `Mantra ${index + 1} of 3 — slowly and clearly`
+        : kind === 'natural' ? (add ? `Three mantras at your usual pace (${index + 1} of ${step.addCount})` : 'Now three mantras at your usual pace') : 'Pañca-tattva mantra (optional)';
     const help =
       kind === 'clear' ? 'Chant <b>one</b> full mantra the way you most want to be heard — every word clear. Then stop and wait.'
         : kind === 'natural' ? 'Chant <b>three</b> mantras one after another, as you normally do. Stop after the third.'
@@ -131,6 +111,7 @@ export class VoiceSetup {
       ${kind === 'clear' && !add ? `<div class="takes">${[0, 1, 2].map((i) => `<span class="${this.takes.clear[i] ? 'ok' : i === index ? 'now' : ''}">${this.takes.clear[i] ? '✓' : i + 1}</span>`).join('')}</div>` : ''}
       <div class="meter" id="su-meter"><i></i></div>
       <div class="status" id="su-status">Starting the microphone…</div>
+      <div class="sound-note" id="su-sound" hidden></div>
       <div class="grow"></div>
       <div class="btn-row">
         <button class="btn ghost" id="su-redo">Start again</button>
@@ -145,11 +126,28 @@ export class VoiceSetup {
     if (!this.app.listener.listening) { if (!(await this.startListening())) return; }
     else this.app.listener.setMode('capture');
     this.setStatus('Waiting for you to begin…');
+    this.showSound(this.sound.issue());
   }
 
   setStatus(html) {
     const s = $('#su-status');
     if (s) s.innerHTML = html;
+  }
+
+  // While a take is being recorded: say plainly if the microphone can't hear well. Bluetooth
+  // microphones get a note up front, since they are the usual cause.
+  onQuality(q) {
+    if (!this.take) return;
+    this.showSound(this.sound.push(q));
+  }
+  showSound(issue) {
+    const el = $('#su-sound');
+    if (!el) return;
+    const bt = this.app.listener.info?.bluetooth;
+    const text = issue ? issueText(issue, bt, 'setup') : bt ? 'You are using a Bluetooth microphone. These often cut the sound; if counting misses later, the phone’s own microphone works better.' : '';
+    el.hidden = !text;
+    el.textContent = text;
+    el.classList.toggle('warn', !!issue);
   }
 
   onLevel(m) {
@@ -170,22 +168,22 @@ export class VoiceSetup {
   }
 
   finishTake() {
-    const frames = this.take.frames;
+    const E = this.take.picture();
     this.take = null;
     this.setStatus('✓ Got it');
-    setTimeout(() => this.afterTake(frames), 700);
+    setTimeout(() => this.afterTake(E), 700);
   }
 
-  afterTake(frames) {
+  afterTake(E) {
     const { kind, index } = this.step;
     if (this.mode === 'add') {
-      (this.extra ||= []).push(frames);
+      this.extra.push({ kind: 'natural', mantras: 3, E });
       if (this.extra.length < this.step.addCount) return this.recordStep({ ...this.step, index: index + 1 });
-      return this.finishAdd();
+      return this.process();
     }
-    if (kind === 'clear') this.takes.clear[index] = frames;
-    if (kind === 'natural') this.takes.natural = frames;
-    if (kind === 'pt') this.takes.pt = frames ? [frames] : [];
+    if (kind === 'clear') this.takes.clear[index] = E;
+    if (kind === 'natural') this.takes.natural = E;
+    if (kind === 'pt') this.takes.pt = E ? [E] : [];
     if (this.redoReturn) { this.redoReturn = false; return this.process(); }
     if (kind === 'clear' && index < 2) return this.recordStep({ kind: 'clear', index: index + 1 });
     if (kind === 'clear') return this.recordStep({ kind: 'natural', index: 0 });
@@ -193,50 +191,67 @@ export class VoiceSetup {
     return this.process();
   }
 
-  async finishAdd() {
-    this.setStatus('Learning…');
-    const { profile, added } = addTakes(this.app.profile, this.extra);
-    this.extra = null;
-    this.addStart = undefined;
-    await this.app.saveProfile(profile, false);
-    await this.close();
-    this.app.toast(added ? `Added ${added} more sample${added > 1 ? 's' : ''} — counting will follow you better` : 'Those were too short to use');
+  allTakes() {
+    if (this.mode === 'add') return [...this.app.profile.takes, ...this.extra];
+    const { clear, natural, pt } = this.takes;
+    return [...clear.filter(Boolean).map((E) => ({ kind: 'clear', mantras: 1, E })), ...(natural ? [{ kind: 'natural', mantras: 3, E: natural }] : []), ...pt.map((E) => ({ kind: 'pt', mantras: 0, E }))];
   }
 
-  process() {
-    this.app.listener.setMode('idle');
-    this.inner.innerHTML = `<div class="grow"></div><div class="status"><span class="pulse"></span> Learning your voice…</div><div class="grow"></div>`;
-    setTimeout(() => {
-      const res = buildProfile(this.takes.clear.filter(Boolean), this.takes.natural, { ptTakes: this.takes.pt });
+  // Learning happens on this device, in the background. It takes under a minute on a computer and
+  // longer on a phone, so show how far it is and roughly how long is left.
+  async process() {
+    await this.app.listener.stop();
+    this.inner.innerHTML = `<div class="grow"></div>
+      <h2 class="center">Learning your voice…</h2>
+      <div class="meter voice"><i id="su-prog"></i></div>
+      <p class="center muted" id="su-left">This happens on your device. Please keep this page open.</p>
+      <div class="grow"></div><button class="btn line" id="su-cancel" style="width:100%">Cancel setup</button>`;
+    const run = (this.run = {}), t0 = performance.now();
+    $('#su-cancel').onclick = () => { this.run = null; this.close(); };
+    this.app.lockScreen(true);
+    try {
+      const res = await learnProfile(this.allTakes(), (v) => {
+        if (this.run !== run || !$('#su-prog')) return;
+        $('#su-prog').style.width = Math.max(2, v * 100) + '%';
+        const left = ((performance.now() - t0) / 1000) * (1 / Math.max(v, 0.001) - 1);
+        if (v > 0.03) $('#su-left').textContent = left > 75 ? `About ${Math.round(left / 60)} minutes left. Please keep this page open.` : left > 40 ? 'About a minute left. Please keep this page open.' : left > 12 ? 'Less than a minute left…' : 'Nearly there…';
+      });
+      if (this.run !== run) return;
       this.result = res;
-      this.showResult();
-    }, 50);
+    } catch (e) {
+      if (this.run !== run) return;
+      this.result = { error: e.message || String(e), failed: true };
+    }
+    this.showResult();
   }
 
   showResult() {
     const { profile, report, error } = this.result;
     if (error) {
-      this.inner.innerHTML = `<h2>Let's try once more</h2><p>The mantras were too short or too quiet for me to learn from. Please sit a little closer to the phone and chant each mantra fully.</p>
+      this.inner.innerHTML = `<h2>Let's try once more</h2><p>${this.result.failed ? 'The learning stopped before it was finished. Closing other apps can help.' : 'I could not hear full mantras in those recordings. Please sit a little closer and chant each mantra fully.'}</p>
         <button class="btn big" id="su-again">Start again</button><button class="btn line" id="su-cancel" style="margin-top:10px">Cancel</button>`;
-      $('#su-again').onclick = () => { this.takes = { clear: [], natural: null, pt: [] }; this.recordStep({ kind: 'clear', index: 0 }); };
+      $('#su-again').onclick = () => { if (this.result.failed) return this.process(); this.mode = 'full'; this.takes = { clear: [], natural: null, pt: [] }; this.recordStep({ kind: 'clear', index: 0 }); };
       $('#su-cancel').onclick = () => this.close();
       return;
     }
-    const nat = report.natural;
-    const items = [];
-    const roundMin = profile.naturalDur ? (profile.naturalDur * 108) / 60 : (profile.clearDur * 108) / 60;
+    const items = [], add = this.mode === 'add';
+    const roundMin = ((profile.naturalDur || profile.clearDur) * 108) / 60;
     items.push(`<li><span>⏱</span><span>One clear mantra takes you about <b>${profile.clearDur.toFixed(1)} s</b>${profile.naturalDur ? `; at your usual pace about <b>${profile.naturalDur.toFixed(1)} s</b>` : ''}. A round of 108 would take about <b>${Math.round(roundMin)} minutes</b>.</span></li>`);
-    report.takes.forEach((t, i) => {
-      if (t.tooShort) items.push(`<li><span>•</span><span>Mantra ${i + 1} was very short, so I didn't use it. <button class="btn ghost" data-redo="${i}">Record it again</button></span></li>`);
-      else if (t.outlier) items.push(`<li><span>•</span><span>Mantra ${i + 1} sounded different from the other two. <button class="btn ghost" data-redo="${i}">Record it again</button></span></li>`);
+    const by = (k) => report.takes.filter((t) => t.kind === k), redo = (what, text) => (add ? '' : ` <button class="btn ghost" data-redo="${what}">${text}</button>`);
+    if (!add) by('clear').forEach((t, i) => {
+      if (t.chanted === 0) items.push(`<li><span>•</span><span>I heard only part of mantra ${i + 1}, so I didn't use it.${redo(i, 'Record it again')}</span></li>`);
+      else if (t.chanted !== t.asked) items.push(`<li><span>•</span><span>Mantra ${i + 1} sounded like ${t.chanted} mantras, so I learned it that way.${redo(i, 'Record it again')}</span></li>`);
     });
-    if (nat) {
-      if (nat.ok) items.push(`<li><span>✓</span><span>In your usual-pace mantras I counted <b>${nat.count} of 3</b>.</span></li>`);
-      else items.push(`<li><span>•</span><span>In your usual-pace mantras I counted ${nat.count} of 3. Counting may miss some. <button class="btn ghost" data-redo="natural">Repeat that step</button></span></li>`);
+    const nat = by('natural'), said = nat.reduce((n, t) => n + t.chanted, 0), heard = nat.reduce((n, t) => n + Math.min(t.counted, t.chanted), 0);
+    if (nat.length) items.push(heard >= said && said ? `<li><span>✓</span><span>In your usual-pace mantras I counted <b>${heard} of ${said}</b>.</span></li>` : `<li><span>•</span><span>In your usual-pace mantras I counted ${heard} of ${said}. Counting may miss some.${redo('natural', 'Repeat that step')}</span></li>`);
+    if (report.fooled) items.push('<li><span>⚠</span><span>In my own check I sometimes heard mantras in an empty room. Please watch the count during your first round, and learn again somewhere quieter if it runs ahead.</span></li>');
+    // anything the sound check saw while learning, worst first, said once
+    for (const issue of ['breaking', 'silent', 'loud', 'unclear']) {
+      if (this.sound.seen.has(issue)) items.push(`<li><span>⚠</span><span>${issueText(issue, this.app.listener.info?.bluetooth, 'result')}</span></li>`);
     }
-    const ptOk = report.pt && report.pt.length && report.pt[0].pt === 1 && report.pt[0].mm === 0;
-    if (this.takes.pt.length) items.push(ptOk ? `<li><span>✓</span><span>Pañca-tattva mantra learned — I will recognise it between rounds and never count it as a mahā-mantra.</span></li>` : `<li><span>•</span><span>I couldn't learn the Pañca-tattva clearly. <button class="btn ghost" data-redo="pt">Try again</button></span></li>`);
-    else items.push(`<li><span>•</span><span>Pañca-tattva skipped. <button class="btn ghost" data-redo="pt">Add it now</button></span></li>`);
+    const pt = by('pt')[0];
+    if (pt) items.push(pt.pt && !pt.counted ? '<li><span>✓</span><span>Pañca-tattva mantra learned — I will recognise it between rounds and never count it as a mahā-mantra.</span></li>' : `<li><span>•</span><span>I couldn't learn the Pañca-tattva clearly.${redo('pt', 'Try again')}</span></li>`);
+    else items.push(`<li><span>•</span><span>Pañca-tattva skipped.${redo('pt', 'Add it now')}</span></li>`);
     this.inner.innerHTML = `
       ${this.stepsBar(5)}
       <h2>Your voice is learned 🙏</h2>
@@ -253,7 +268,8 @@ export class VoiceSetup {
       else this.recordStep({ kind: 'clear', index: +r });
     }));
     $('#su-save').onclick = async () => {
-      await this.app.saveProfile(profile, true);
+      if (add) Object.assign(profile, { createdAt: this.app.profile.createdAt, updatedAt: Date.now() });
+      await this.app.saveProfile(profile, !add);
       await this.close();
       this.app.toast('Voice saved. Press “Begin chanting” whenever you are ready.');
     };
