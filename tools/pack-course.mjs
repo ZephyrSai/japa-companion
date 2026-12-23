@@ -25,7 +25,7 @@ fs.rmSync(path.join(OUT, 't'), { recursive: true, force: true }); fs.mkdirSync(p
 const group = (d) => (d.kind === 0 && d.lang === 0 ? `m${Math.floor((d.beads[0] - 1) / 27)}` : d.kind === 3 ? `q${Math.floor(docs.filter((x) => x.kind === 3).indexOf(d) / 125)}` : d.kind === 0 ? `m-${'ekh'[d.lang]}` : d.kind === 2 ? `w${Math.floor(Math.max(0, d.tag - 1) / 8)}` : { 1: 'c', 4: 's', 5: 'n', 6: 'l' }[d.kind]);
 const names = [...new Set(docs.map(group))], texts = names.map(() => ({}));
 docs.forEach((d, i) => { texts[names.indexOf(group(d))][i] = d.posts.map((p) => [p.i, p.d, p.t, p.p, p.m]); });
-names.forEach((n, i) => fs.writeFileSync(path.join(OUT, 't', n + '.json'), JSON.stringify(texts[i]).replace(/ \((?:\+?91[ -]?)?[6-9]\d{9}\)/g, ''))); // nobody's phone number goes into the app
+names.forEach((n, i) => fs.writeFileSync(path.join(OUT, 't', n + '.json'), JSON.stringify(texts[i]).replace(/ ?(?<![\d/.])\(?(?:\+?91[ -]?)?[6-9]\d{4}[ -]?\d{5}\)?(?!\d)/g, ''))); // nobody's phone number goes into the app
 const nice = (s) => s.toLowerCase().replace(/(^|[ -])(\p{L})/gu, (_, a, b) => a + b.toUpperCase());
 fs.writeFileSync(path.join(OUT, 'index.json'), JSON.stringify({
   groups: names, sections, beads, malas: malas.map(([n, m]) => [nice(n), m]), img, media: media.map((m) => [m.type, m.name, m.sec, m.w, m.h, m.doc]),

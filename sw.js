@@ -19,7 +19,9 @@ self.addEventListener('activate', (e) => {
     for (const k of await caches.keys()) if (k !== APP && k !== COURSE) await caches.delete(k);
     await self.clients.claim();
     // someone who uses the course gets whatever is new in it; for japa alone nothing more is fetched
-    if (await (await caches.open(COURSE)).match(TEXT[0])) keepText().catch(() => {});
+    const c = await caches.open(COURSE);
+    await c.delete('course/t/q3.json'); // corrected in japa-v10: fetched again
+    if (await c.match(TEXT[0])) keepText().catch(() => {});
   })());
 });
 // all the text (about 3.5 MB), quietly; asked for when the course is first opened, and whatever is missing is tried again the next time

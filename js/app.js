@@ -315,7 +315,7 @@ class App {
   async onRecords(recs) {
     // what went by before each of these is over now: it can be offered, less what was added by hand meanwhile
     this.open = null;
-    for (const r of recs) if (r.gap) this.ended(maybeMissed(r.gap, this.pace()));
+    for (const r of recs) if (r.rest) this.again(r); else if (r.gap) this.ended(maybeMissed(r.gap, this.pace()));
     for (const r of recs) {
       if (r.cls === 'pt') await this.onPanchaTattva(r);
       else {
@@ -333,8 +333,18 @@ class App {
     this.showMissed();
   }
   ended(n) {
-    this.missed += Math.max(0, n - this.byHand);
+    this.told = { before: 0, by: this.byHand, put: Math.max(0, n - this.byHand) };
+    this.missed += this.told.put;
     this.byHand = 0;
+  }
+  // A mantra became sure only after the Pañca-tattva that followed it. It was part of what was offered then,
+  // so that stretch is judged again without it.
+  again(r) {
+    const t = this.told ||= { before: 0, by: 0, put: 0 }, pace = this.pace();
+    t.before += maybeMissed(r.gap, pace);
+    const now = Math.max(0, t.before + maybeMissed(r.rest, pace) - t.by);
+    this.missed = Math.max(0, this.missed + now - t.put);
+    t.put = now;
   }
 
   // seconds per mantra: how it has been going, or the setup's usual pace

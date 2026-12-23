@@ -50,6 +50,7 @@ export class Engine {
     this.t0 = this.n * FRAME_SEC;
     this.lastEnd = this.t0; // end of the last thing counted
     this.lastStart = null; // when the last counted mantra began
+    this.pt = null; // the last Pañca-tattva: when it began, and the two above as they were before it
     this.told = -1;
   }
   finish() {
@@ -73,13 +74,19 @@ export class Engine {
     if (this.mode === 'capture') { if (lp[1] > ODDS || lp[2] > ODDS || lp[3] > ODDS || lp[5] > ODDS) this.word = true; return; }
     this._count(this.follow.push(lp));
     const pt = this.follow.panca();
-    if (pt) { pt.gap = this._since(pt.start); pt.start += this.t0; pt.end += this.t0; this.lastEnd = Math.max(this.lastEnd, pt.end); this.lastStart = null; this.emit({ type: 'mantras', recs: [pt] }); }
+    if (!pt) return;
+    pt.gap = this._since(pt.start);
+    pt.start += this.t0; pt.end += this.t0;
+    this.pt = { start: pt.start, lastEnd: this.lastEnd, lastStart: this.lastStart };
+    this.lastEnd = Math.max(this.lastEnd, pt.end);
+    this.lastStart = null;
+    this.emit({ type: 'mantras', recs: [pt] });
   }
   // What went by uncounted since the last count, up to a moment: how long, how long since that mantra
   // began, and the moments at which words of the mantra were heard.
-  _since(end) {
-    const a = this.lastEnd - this.t0;
-    return { sec: end - a, span: this.lastStart == null ? null : end + this.t0 - this.lastStart, words: this.follow.heardIn(a, end) };
+  _since(end, { lastEnd, lastStart } = this) {
+    const a = lastEnd - this.t0;
+    return { sec: end - a, span: lastStart == null ? null : end + this.t0 - lastStart, words: this.follow.heardIn(a, end) };
   }
   _voiced(a, b) {
     let n = 0, e = 0;
@@ -90,12 +97,18 @@ export class Engine {
     if (!recs) return;
     for (const r of recs) {
       Object.assign(r, this.follow.judge(r));
-      r.gap = this._since(r.start);
+      // A mantra can become sure only after the Pañca-tattva that followed it. Its place is before that one:
+      // rest is what lies between the two, so that the stretch told with the Pañca-tattva can be judged again.
+      const late = this.pt && r.start + this.t0 < this.pt.start ? this.pt : null;
+      r.gap = this._since(r.start, late || this);
       r.start += this.t0; r.end += this.t0;
       const v = this._voiced(r.start, r.end);
       r.voicedFrames = Math.round(v.sec / FRAME_SEC); r.level = v.level;
-      this.lastEnd = r.end;
-      this.lastStart = r.start;
+      if (late) {
+        late.lastEnd = r.end; late.lastStart = r.start;
+        r.rest = this._since(late.start - this.t0, late);
+        this.lastEnd = Math.max(this.lastEnd, r.end);
+      } else { this.lastEnd = r.end; this.lastStart = r.start; }
     }
     this.emit({ type: 'mantras', recs });
   }
