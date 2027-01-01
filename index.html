@@ -52,13 +52,25 @@
   </header>
 
   <section id="cover" aria-label="Welcome">
-    <p class="cover-hi" id="cover-hi"></p>
-    <div id="cover-ring"><img src="icons/prabhupada.webp" alt="Śrīla Prabhupāda" width="168" height="168"></div>
-    <p class="cover-go" id="cover-go">Touch to begin</p>
-    <p class="cover-word" id="cover-word"></p>
-    <div id="cover-more" hidden><button class="ui plain" id="cover-window">Stay in the window</button><button class="ui plain" id="cover-apps">Get the app</button></div>
+    <p class="cv-all">All glories to</p>
+    <div id="cover-ring"><img src="icons/prabhupada.webp" alt="Śrīla Prabhupāda" width="280" height="280"></div>
+    <div class="cv-him">
+      <p>His Divine Grace</p>
+      <h1>A. C. Bhaktivedanta Swami <b>Śrīla Prabhupāda</b></h1>
+      <p class="cv-of">Founder-Ācārya of the International Society for Krishna Consciousness</p>
+    </div>
+    <div class="cv-mpp">
+      <p class="cv-all">With gratitude to</p>
+      <p class="cv-name">His Grace Sri Madhu Pandit Dasa</p>
+      <p>Chairman and Mentor, Global Hare Krishna Movement<br>President, ISKCON Bangalore<br>Chairman, The Akshaya Patra Foundation<br>Chairman, Vrindavan Chandrodaya Mandir</p>
+    </div>
+    <div class="cv-foot">
+      <p class="cover-go" id="cover-go">Touch to begin</p>
+      <div id="cover-more" hidden><button class="ui plain" id="cover-window">Stay in the window</button><button class="ui plain" id="cover-apps">Get the app</button></div>
+    </div>
   </section>
 
+  <div id="room" aria-hidden="true"></div>
   <div id="loop">
     <!-- JAPA -->
     <section id="japa" class="place" aria-label="Japa">
@@ -73,6 +85,7 @@
         <button class="kick ui" id="round-line">Round 1 of 16</button>
         <div class="number" id="count" role="status" aria-live="polite">0</div>
         <div class="under"><span id="count-of">of 108</span><span id="chip-round-time">0:00</span><span id="chip-clarity"></span></div>
+        <p class="mood" id="mood" hidden><b></b> <span></span></p>
         <div class="lyrics" id="mantra-text"></div>
         <div class="notes ui">
           <div class="note-line warn" id="sound-note" role="status" hidden></div>

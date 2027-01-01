@@ -10,6 +10,7 @@ import { Views } from './views.js';
 import { Stage, still } from './stage.js';
 import { Reading } from './read.js';
 import { Practice } from './practice.js';
+import { course } from './course.js';
 import * as layers from './layers.js';
 
 const $ = (s) => document.querySelector(s), root = document.documentElement;
@@ -40,6 +41,7 @@ export const DEFAULTS = {
   micProcessing: false,
   micId: '', // '' = the device's own choice
 };
+const DEDICATION = 5500; // how long the opening screen stays when it goes in by itself, ms: long enough to read it
 const installed = () => ['fullscreen', 'standalone', 'minimal-ui'].some((m) => matchMedia(`(display-mode: ${m})`).matches) || navigator.standalone === true;
 const canFill = () => !!(root.requestFullscreen || root.webkitRequestFullscreen);
 
@@ -113,16 +115,15 @@ class App {
   }
 
   // ---------- opening ----------
+  // the dedication: Śrīla Prabhupāda, and in small type Sri Madhu Pandit Dasa. A touch goes in at any moment.
   cover() {
-    const s = this.settings, h = new Date().getHours(), touch = s.fullScreen && canFill() && !installed() && !document.fullscreenElement;
-    $('#cover-hi').textContent = `Hare Kṛṣṇa${s.name ? `, ${s.name}` : ''}`;
-    $('#cover-go').textContent = touch ? 'Touch to begin' : h < 5 ? 'Before the dawn' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
+    const s = this.settings, touch = s.fullScreen && canFill() && !installed() && !document.fullscreenElement, hi = s.name ? `Hare Kṛṣṇa, ${s.name}` : 'Hare Kṛṣṇa';
+    $('#cover-go').textContent = !touch ? hi : s.name ? `${hi}. Touch to begin` : 'Touch to begin';
     $('#cover-more').hidden = !touch;
-    if (s.soulful) fetch('course/day.json').then((r) => r.json()).then((d) => { const n = Math.floor(Date.now() / 864e5) % d.length; this.thought = d[n]; $('#cover-word').innerHTML = ''; $('#cover-word').append(`“${d[n][0]}”`); }).catch(() => {});
     root.dataset.place = 'cover';
     this.stage.show('cover');
     this.stage.reglass(50);
-    if (!touch) this.coverTimer = setTimeout(() => this.enter(false), still() ? 700 : 2600); // nothing to ask for: just go in
+    if (!touch) this.coverTimer = setTimeout(() => this.enter(false), DEDICATION); // nothing to ask for: just go in
   }
   async enter(fill = true) {
     if (this.place !== 'cover') return;
@@ -229,6 +230,7 @@ class App {
     box.classList.toggle('long', kind === 'mm' && Math.max(...sc.mm.map((l) => l.length)) > 23);
     box.innerHTML = sc[kind].map((l, i) => `<span class="ln" data-i="${i}">${l}</span>`).join('');
     this.textKind = kind;
+    this.notes();
   }
   petalCount() { const n = this.todayRounds.filter((r) => r.complete).length, g = this.settings.goalRounds; return Math.min(16, n >= g ? 16 : Math.round((n * 16) / g)); }
 
@@ -373,12 +375,18 @@ class App {
   // One note at a time: first why nothing is being counted, then what can be put right, then how well it hears.
   notes() {
     const first = this.trouble || this.unsafe || this.issue === 'silent';
-    const list = (first ? ['#sound-note', '#missed', '#below'] : ['#missed', '#below', '#sound-note']).map($), short = window.innerHeight < 700, open = list.filter((e) => !e.hidden);
+    const list = (first ? ['#sound-note', '#missed', '#below'] : ['#missed', '#below', '#sound-note']).map($), open = list.filter((e) => !e.hidden), at = $('#japa');
     list.forEach((e) => e.classList.toggle('wait', open.indexOf(e) > 0));
     $('.notes').classList.toggle('none', !open.length);
-    $('#japa').classList.toggle('crowded', short && !!open.length);
-    $('#japa').classList.toggle('told', short && open[0]?.id === 'sound-note');
-    const now = open.map((e) => e.id + e.textContent).join() + short;
+    // Everything stays inside the mala: if it does not fit, the mantra shrinks to the line being chanted, then goes,
+    // then the number gets smaller.
+    // On a phone on its side the note takes the mantra's place.
+    const side = window.innerHeight <= 520 && window.innerWidth >= 600, need = side && open.length ? (open[0].id === 'sound-note' ? 2 : 1) : 0;
+    let step = need;
+    const less = () => { at.classList.toggle('crowded', step > 0); at.classList.toggle('told', step > 1); at.classList.toggle('tight', step > 2); };
+    less();
+    if (!side) { at.classList.add('sizing'); while (at.offsetHeight > $('#room').offsetHeight && step < 3) { step++; less(); } at.classList.remove('sizing'); }
+    const now = open.map((e) => e.id + e.textContent).join() + step;
     if (now !== this.noted) { this.noted = now; this.stage.reglass(100); }
   }
   async addMissed() {
@@ -744,6 +752,7 @@ class App {
     $('#calm-count').textContent = n;
     $('#round-line').textContent = this.roundName();
     $('#calm-round').textContent = `Round ${this.roundNumber}`;
+    this.mood();
     // the beads
     const goal = s.clarityGoal, st = this.stage;
     if (!st.gathering && st.rounds !== this.petalCount()) st.rounds16((st.rounds = this.petalCount()));
@@ -761,9 +770,19 @@ class App {
       document.querySelectorAll('#mantra-text .ln').forEach((l) => l.classList.remove('on'));
     }
     $('#chant-hint').textContent = on || real || this.todayRounds.length ? '' : tap ? 'Tap anywhere to count one mantra' : 'Sit where you sat when I learned your voice';
+    this.notes();
     st.reglass(60);
     this.showBelow();
     this.tick();
+  }
+
+  // With the course on: the name of this round and what it is for, also while listening.
+  mood() {
+    const m = this.settings.soulful && course.malas?.[(this.roundNumber - 1) % 16], el = $('#mood'), was = el.hidden + el.textContent;
+    if (this.settings.soulful && !course.malas && performance.now() > (this.moodAt || 0)) { this.moodAt = performance.now() + 30000; course.load().then(() => this.mood(), () => {}); }
+    el.hidden = !m;
+    if (m) { el.firstElementChild.textContent = m.name; el.lastElementChild.textContent = m.mean; }
+    if (was !== el.hidden + el.textContent) { this.notes(); this.stage.reglass(100); }
   }
 
   // ---------- small UI helpers ----------

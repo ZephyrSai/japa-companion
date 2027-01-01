@@ -88,8 +88,11 @@ own clear chanting. It informs; it never scolds.
 ## Screens
 Japa alone, or japa with the Soulful Japa course: one switch at the top of the Japa screen and first in
 Settings, off at first (`settings.soulful`). Off, there are two places, **Japa** and **Journey**; on, **Course**
-stands between them and the first screen has a thought for the day. Switching never touches counts or voice. While chanting there is only the count, the current
-line of the mantra and one Pause button; notes come one at a time. Every page shows what most people
+stands between them and the first screen has a thought for the day. Switching never touches counts or voice. While chanting there are
+only the count, the mantra with its current line, one Pause button and that switch; with the course on, also the
+name of the round and what it is for (`mood()` in `js/app.js`). The page measures whether all of it fits
+inside the mala (`notes()`): if not, the mantra shrinks to the line being chanted, then goes, then the number gets
+smaller. The words of the round and the button never give way, and the button stays put when a note appears. Notes come one at a time. Every page shows what most people
 need first and keeps the rest behind one button (All charts, More about this round, More settings).
 
 Notes come in this order: why nothing is being counted, mantras that may have been missed, mantras below
@@ -102,6 +105,11 @@ mantra is counted. When the round is full they turn back one after another, read
 bead itself turns to gold with the day's rounds. In the course the same beads are its modules. Śrīla
 Prabhupāda is on the opening screen, inside the mala, and small in the top corner of every main screen;
 it is not a button and never lies over anything.
+
+The opening is a dedication, one screen: Śrīla Prabhupāda first and large, and beneath, smaller, thanks to
+Sri Madhu Pandit Dasa. Where the browser needs a touch for full screen it waits for that touch. Where it
+does not (the Mac app, an installed page, an iPhone) it goes on by itself after 5.5 seconds (`DEDICATION` in
+`js/app.js`), or at a touch. Least contrast of any line on any background, by day or by night: 6.1 to 1.
 
 The mala lies on one of six backgrounds (`GROUNDS`), each with colours for day and for night. Light or
 dark is one choice for the whole app; on Auto the pages follow the device and the picture follows the sun.
